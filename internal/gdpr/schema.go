@@ -54,8 +54,8 @@ var metaFields = []MetaField{
 
 // outsideSections are omissions that belong to no single section.
 var outsideSections = []Omission{
-	{"mediagress-by-name", "Mediagress rows matched only by agent name",
-		"Media and upload rows that carry your agent name but are not linked to your account through a verified Ingress identity are not included: the name is typed in by the uploading plugin and cannot prove the rows are yours, so exporting them could expose another agent's data. If you uploaded Mediagress items without verifying, contact help@ingress.plus."},
+	{"mediagress-by-name", "Mediagress rows matched only by Agent name",
+		"Media and upload rows that carry your Agent name but are not linked to your account through a verified Ingress identity are not included. The plugin cannot conclusively confirm that IITC reports your actual Agent name, so exporting them could expose another Agent's data. If you uploaded Mediagress items without verifying, you can contact help@ingress.plus."},
 	{"uploaded-files", "Contents of uploaded files",
 		"Bug report attachments, plugin icons and plugin script files are listed by file name only; the files themselves are not embedded."},
 	{"server-logs", "Server logs",
@@ -88,7 +88,11 @@ func key(name, label, expl string) Field {
 	return Field{Name: name, Label: label, Kind: KindCredential, Sensitive: true, Explanation: expl}
 }
 
-func id() Field { return txt("id", "Record ID", "Internal identifier of this record.") }
+// id is the Record ID every section has. The explanation says when the ID is
+// generated, which differs per section.
+func id(when string) Field {
+	return txt("id", "Record ID", "Unique internal identifier of this record, generated automatically when "+when+".")
+}
 func created(what string) Field {
 	return ts("created", what, "When this record was created.")
 }
@@ -105,18 +109,18 @@ var (
 		Key: "account", Single: true, Label: "Your account",
 		Explanation: "The profile record of your Ingress Plus account: how you sign in, how your name appears and the settings you chose.",
 		Fields: []Field{
-			id(),
+			id("your account is created"),
 			txt("email", "Email address", "The address of the Google account you sign in with. Used to identify you and, if you opted in, to send newsletter emails."),
-			txt("username", "Agent name", "Your agent name on Ingress Plus. It is shown next to your badges and uploads and, if your profile is public, in your profile address (/agent/<name>)."),
-			txt("display_name", "Display name", "An optional additional name for your profile."),
+			txt("username", "Agent name", "Your Agent name on Ingress Plus. It is shown next to your Badges and uploads and, if your profile is public, in your profile address (/agent/<name>)."),
+			txt("display_name", "Display name", "The name of your Google account. It is imported automatically when signing in but is not used by Ingress Plus."),
 			txt("faction", "Faction", "The faction you chose (enlightened, resistance or machina). Used to colour your name and logo."),
-			txt("avatar", "Avatar URL", "Address of your profile picture, copied from your Google account when you signed in. The picture itself is not stored here."),
-			flag("public", "Public profile", "Whether anyone can open your profile page and see your badges. If No, only you can."),
-			flag("supporter", "Supporter", "Whether the site's administrators have marked you as a supporter of Ingress Plus."),
-			flag("hasUsernameGlow", "Name glow", "Whether your agent name is shown with a glow in your faction's colour (a supporter perk you can switch on or off)."),
+			txt("avatar", "Avatar URL", "Address of your profile picture, imported automatically from your Google account when you sign in. The picture itself is not stored here."),
+			flag("public", "Public profile", "Whether anyone can open your profile page and see your Badges. If No, only you can."),
+			flag("supporter", "Supporter", "Whether the site's administrators have marked you as a supporter of Ingress Plus, for example after you have donated via Ko-fi."),
+			flag("hasUsernameGlow", "Name glow", "Whether your Agent name is shown with a glow in your faction's colour (a supporter perk you can switch on or off)."),
 			flag("newsletterOptIn", "Newsletter emails", "Whether you agreed to receive occasional newsletter emails. Important account emails are sent regardless."),
-			txt("verification", "Verification level", "The level (basic, advanced or strong) at which you proved that you own your Ingress agent name. Empty if you are not verified."),
-			flag("verified", "Email verified (software default)", "A standard switch of the account software (PocketBase) that Ingress Plus does not use. It cannot be removed from the account record."),
+			txt("verification", "Verification level", "The level (basic, advanced or strong) at which you proved that you own your Ingress Agent name. Empty if you are not verified."),
+			flag("verified", "Email verified (software default)", "A standard switch of the account software (PocketBase) that Ingress Plus does not use. This has no relation to the data from the \"verification\" field. It cannot be removed from the account record."),
 			flag("emailVisibility", "Email visible (software default)", "A standard switch of the account software (PocketBase) that Ingress Plus does not use. It cannot be removed from the account record."),
 			txt("onboardingState", "Onboarding progress", "How far you are in the introduction tour shown after sign-up: not started, in progress, completed or skipped."),
 			key("agentStatsApiKey", "Agent Stats API key", "The API key you saved for importing your stats from Agent Stats. Exported in full in data.json."),
@@ -153,15 +157,14 @@ var (
 	}
 
 	secBadges = &Section{
-		Key: "badges", Label: "Your badges",
-		Explanation: "The badges you marked as owned on ingress.plus, with the tier you reached.",
+		Key: "badges", Label: "Your Badges",
+		Explanation: "The Badges you marked as owned on ingress.plus, with the tier you reached.",
 		Fields: []Field{
-			id(),
-			rel("badge", "Badge ID", "Internal identifier of the badge."),
-			txt("badgeTitle", "Badge name", "Name of the badge, looked up for readability. It is not part of your own record."),
-			num("tier", "Tier", "The tier of the badge you own, counted from 0 for the lowest tier."),
-			num("stat", "Stat value", "The stat value recorded for this badge, when it came from importing your stats."),
-			flag("hasWings", "Has wings", "Whether you marked this badge as having wings, the extra marker for agents who have recursed."),
+			{Name: "id", Label: "Record ID", Kind: KindText, Explanation: "Unique internal identifier of this record, generated automatically when you mark a Badge as owned, when your stats are imported or when you complete onboarding. Unmarking a Badge deletes the record, so marking it again creates a new ID."},
+			rel("badge", "Badge ID", "Internal identifier of the Badge."),
+			txt("badgeTitle", "Badge name", "Name of the Badge, looked up for readability. It is not part of your own record."),
+			num("tier", "Tier", "The tier of the Badge you own, counted from 0 for the lowest tier (0 = Bronze, 1 = Silver, 2 = Gold, 3 = Platinum, 4 = Onyx). Badges without tiers are stored as 0."),
+			flag("hasWings", "Has Recursion wings", "Whether you marked that you have earned Recursion wings for this Badge."),
 			created("Added on"),
 			updated(),
 		},
@@ -170,11 +173,11 @@ var (
 
 	secTokens = &Section{
 		Key: "iitc.tokens", Label: "IITC device connections",
-		Explanation: "One row for each device or browser you connected to your account through the Ingress Plus IITC plugin.",
+		Explanation: "One row for each device or browser you connected to your account through the Ingress Plus IITC sideloader.",
 		Fields: []Field{
-			id(),
-			txt("label", "Device label", "The name you gave the device when you connected it."),
-			ts("last_used_at", "Last used", "When this connection last contacted the server."),
+			id("you connect a device"),
+			txt("label", "Device label", "A label identifying the browser and operating system, sent automatically by the IITC sideloader when you connected it."),
+			ts("last_used_at", "Last used", "When the IITC sideloader on this device last contacted the server."),
 			created("Connected on"),
 		},
 		Omitted: []Omission{
@@ -187,7 +190,7 @@ var (
 		Key: "iitc.plugins", Label: "IITC plugins you published",
 		Explanation: "Plugins you submitted to the Ingress Plus plugin store.",
 		Fields: []Field{
-			id(),
+			id("you create the plugin"),
 			txt("slug", "Short name", "The plugin's short name used in its address; fixed once created."),
 			txt("name", "Name", "The plugin's display name."),
 			txt("description", "Description", "The description shown in the plugin store."),
@@ -200,7 +203,7 @@ var (
 			updated(),
 		},
 		Omitted: []Omission{
-			{"access", "Access rules", "Lists which agents may use or are blocked from the plugin, by their IDs. Those IDs are other agents' personal data, so it is not exported."},
+			{"access", "Access rules", "Lists which Agents may use or are blocked from the plugin, by their IDs. Those IDs are other Agents' personal data, so it is not exported."},
 			{"review_notes", "Review notes", "Internal working notes written by the moderators while reviewing the plugin. They are not data you provided and may refer to other people or to moderation procedures, so they are not exported."},
 			ownerOmission("author", "Author"),
 		},
@@ -210,7 +213,7 @@ var (
 		Key: "iitc.versions", Label: "Versions of your IITC plugins",
 		Explanation: "Every version of the plugins you published.",
 		Fields: []Field{
-			id(),
+			id("you upload the version"),
 			rel("plugin", "Plugin ID", "Internal identifier of the plugin this version belongs to."),
 			txt("version", "Version", "The version number you gave."),
 			txt("changelog", "Changelog", "What you wrote about what changed."),
@@ -227,11 +230,11 @@ var (
 
 	secPlayers = &Section{
 		Key: "mediagress.players", Label: "Linked Ingress identities",
-		Explanation: "Your in-game Ingress identity as Ingress Plus knows it, linked to your account when you verified. The in-game player ID itself is never stored, only a one-way hash of it.",
+		Explanation: "Your in-game Ingress identity as Ingress Plus knows it, linked to your account when you verified. Your Player GUID is never stored as such, only a one-way hash of it.",
 		Fields: []Field{
-			id(),
-			txt("player_hash", "Player ID hash", "A one-way, keyed hash of your Ingress player ID. It identifies your in-game account without revealing the ID."),
-			txt("last_ign", "Last agent name seen", "Your in-game agent name the last time an upload from your identity was received."),
+			id("the first upload from your Ingress identity is received"),
+			txt("player_hash", "Player GUID hash", "A one-way, keyed hash of your Player GUID, the identifier of your Ingress account that Mediagress uploads send. It identifies your in-game account without revealing the GUID."),
+			txt("last_ign", "Last Agent name seen", "Your in-game Agent name the last time an upload from your identity was received."),
 			txt("last_faction", "Last faction seen", "Your in-game faction the last time an upload from your identity was received."),
 			ts("verified_at", "Verified on", "When this identity was linked to your account."),
 			created("First seen"),
@@ -244,7 +247,7 @@ var (
 		Key: "mediagress.discoveredMedias", Label: "Media you discovered first",
 		Explanation: "Mediagress Media items that were first added to the catalogue by an upload from your linked Ingress identity. They stay in the public catalogue; if you delete your account your name is removed from them.",
 		Fields: []Field{
-			id(),
+			id("the item is first added to the catalogue"),
 			num("url_id", "Catalogue number", "The number of the item in the Mediagress catalogue (the number in its web address)."),
 			txt("media_id", "In-game Media ID", "The identifier the game gives the Media item."),
 			txt("image_url", "Image address", "Web address of the item's thumbnail image."),
@@ -252,14 +255,14 @@ var (
 			txt("short_description", "Short description", "The short text that came with the item from the game."),
 			txt("description", "Description", "A description written by moderators; empty until one is written."),
 			ts("released_at", "Release date", "When the game released the item."),
-			txt("uploader_ign", "Credited agent name", "The agent name the item is credited to (who found it first)."),
-			txt("uploader_faction", "Credited faction", "The faction recorded with the credited agent name."),
+			txt("uploader_ign", "Credited Agent name", "The Agent name the item is credited to (who found it first)."),
+			txt("uploader_faction", "Credited faction", "The faction recorded with the credited Agent name."),
 			num("level", "Level", "The level of the Media item as reported by the game."),
 			flag("approved", "Approved", "Whether the item is shown in the public catalogue."),
 			rel("topic", "Topic IDs", "Internal identifiers of the topics moderators filed the item under."),
 			rel("destination", "Destination ID", "Internal identifier of the destination moderators filed the item under."),
 			{Name: "original_data", Label: "Original upload data", Kind: KindJSON,
-				Explanation: "The complete data your plugin sent for this item, kept exactly as received. It includes when the item was acquired in your inventory."},
+				Explanation: "The complete data your plugin sent for this item, excluding your Player GUID. It includes when the item was acquired in your inventory."},
 			created("Added on"),
 			updated(),
 		},
@@ -268,13 +271,13 @@ var (
 
 	secUploads = &Section{
 		Key: "mediagress.uploads", Label: "Your Media upload log",
-		Explanation: "One row for each Media item your linked identity uploaded through the Mediagress plugin, including items other agents had already found.",
+		Explanation: "One row for each Media item your linked identity uploaded through the Mediagress plugin, including items other Agents had already found.",
 		Fields: []Field{
-			id(),
+			id("the upload is recorded"),
 			txt("media_url_id", "Catalogue number", "The catalogue number of the Media item you uploaded."),
-			txt("uploader_ign", "Agent name used", "The agent name sent with the upload."),
+			txt("uploader_ign", "Agent name used", "The Agent name sent with the upload."),
 			txt("uploader_faction", "Faction used", "The faction sent with the upload."),
-			txt("agent_guid_hashed", "Hashed agent identifier", "An older hashed identifier of the uploading agent. Only listed when it holds a value."),
+			txt("agent_guid_hashed", "Hashed Player GUID", "An older hashed form of your Player GUID. Only listed when it holds a value."),
 			rel("player", "Linked identity ID", "Internal identifier of the linked Ingress identity the upload is attributed to."),
 			created("Uploaded on"),
 			updated(),
@@ -285,7 +288,7 @@ var (
 		Key: "bugs.reports", Label: "Bug reports you filed",
 		Explanation: "Reports you submitted to the Ingress Plus bug tracker.",
 		Fields: []Field{
-			id(),
+			id("you file the report"),
 			txt("title", "Title", "The title you gave the report."),
 			txt("description", "Description", "What you wrote about the problem."),
 			txt("ingress_version", "Ingress version", "The game version you said you were using."),
@@ -297,7 +300,7 @@ var (
 		},
 		Omitted: []Omission{
 			ownerOmission("reporter", "Reporter"),
-			{"others-comments", "Other agents' comments and upvotes on your reports", "Comments and upvotes that other agents left on your reports are those agents' personal data, so they are not included."},
+			{"others-comments", "Other Agents' comments and upvotes on your reports", "Comments and upvotes that other Agents left on your reports are those Agents' personal data, so they are not included."},
 		},
 	}
 
@@ -305,7 +308,7 @@ var (
 		Key: "bugs.comments", Label: "Your bug tracker comments",
 		Explanation: "Comments you wrote on bug reports.",
 		Fields: []Field{
-			id(),
+			id("you post the comment"),
 			rel("bug", "Report ID", "Internal identifier of the report you commented on."),
 			txt("comment", "Comment", "What you wrote."),
 			created("Written on"),
@@ -318,7 +321,7 @@ var (
 		Key: "bugs.upvotes", Label: "Your bug tracker upvotes",
 		Explanation: "Bug reports you upvoted.",
 		Fields: []Field{
-			id(),
+			id("you upvote the report"),
 			rel("bug", "Report ID", "Internal identifier of the report you upvoted."),
 			created("Upvoted on"),
 			updated(),
@@ -330,7 +333,7 @@ var (
 		Key: "nl1331.visits", Label: "NL-1331 visits you recorded",
 		Explanation: "A feature which allows Agents to record which NL-1331 Portal they have visited as well as how many Portal Keys they hold for each Portal.",
 		Fields: []Field{
-			id(),
+			id("you record the visit"),
 			rel("portal", "Portal ID", "Internal identifier of the Portal."),
 			txt("portalName", "Portal name", "The Portal's name, looked up for readability. It is not part of your own record."),
 			txt("interaction_status", "Interaction status", "Whether you visited or captured this NL-1331 Portal, or did not interact with it."),

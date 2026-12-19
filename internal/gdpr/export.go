@@ -13,8 +13,8 @@ const ExportFormat = 1
 var exportNotes = []string{
 	"Files (bug report attachments, plugin icons, plugin version files) are listed by file name and are not embedded in this export.",
 	"Server logs, backups and copies held by third-party services (email delivery, Telegram, CDN) are not included.",
-	"Comments that other agents wrote on your bug reports are not included, as they are those agents' data.",
-	"Mediagress rows are included only when they are linked to your account through a verified Ingress identity.",
+	"Comments that other Agents wrote on your bug reports are not included, as they are those Agents' data.",
+	"Mediagress rows are included only when they are linked to your account through a verified Ingress identity. Rows that merely carry your Agent name are not included, because the plugin cannot conclusively confirm that IITC reports your actual Agent name. If you uploaded Mediagress items without verifying, you can contact help@ingress.plus.",
 }
 
 // pick copies the fields the section lists, and only those, that exist on the

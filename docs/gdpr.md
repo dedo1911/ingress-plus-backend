@@ -33,7 +33,7 @@ id, still `200`), because by then the rows are gone.
 | `media_uploads` where `player` is one of theirs | deleted (renaming would collide on the unique `(media_url_id, uploader_ign)` index) |
 | `bug_reports` by the agent | deleted, together with **everyone's** comments/upvotes on them |
 | `bug_comments`, `bug_upvotes` by the agent elsewhere | deleted |
-| `user_nl_visits` (legacy NL-1331 keys; no code references it) | deleted before the user: its `user` relation is required and does **not** cascade, so it blocks the account delete otherwise. Counted as `nl1331VisitsDeleted`. |
+| `user_nl_visits` (NL-1331 Portals the agent visited / Portal Keys held; no website code uses it yet) | deleted before the user: its `user` relation is required and does **not** cascade, so it blocks the account delete otherwise. Counted as `nl1331VisitsDeleted`. |
 | `medias` / `media_uploads` matched only by nickname | **untouched** — see below |
 | other users' `iitc_plugins.access`, `email_campaigns.targeting` | dangling user ids left as is |
 | `_logs`, backups, Telegram, Mailjet, Cloudflare | not deletable here; see retention below |
@@ -49,7 +49,7 @@ Anonymised discoveries count under `UNKNOWN` in the contributor statistics
 (the existing scrub convention); `players.ClaimHistory` refuses to claim it.
 
 Skipping rules: only `bug_reports`, `bug_comments`, `bug_upvotes`,
-`user_nl_visits` and `nl1331_keys` may be absent (unused or legacy). Any
+`user_nl_visits` and `nl1331_keys` may be absent (unused, or a feature that is not live yet). Any
 other missing collection fails the request. The "comments/upvotes on my
 reports" step is skipped when `bug_reports` itself is missing.
 
@@ -99,6 +99,14 @@ exported only when non-empty.
 ## Manual steps in the PocketBase admin UI (not in git)
 
 Checked against the live schema (read-only) on 2026-12-19.
+
+0. **Before deploying this code: rename `user_nl_keys_owned` to
+   `user_nl_visits` and add `interaction_status` + `owned_keys`.** The code only
+   knows the new name. Fields of `user_nl_visits`: `user` (relation to users,
+   required, no cascade), `portal_name` (relation to `nl1331_keys`, required,
+   cascade), `interaction_status` (select: `none` / `visited` / `captured`,
+   optional), `owned_keys` (integer, min 0, optional), `created`, `updated`.
+   Also delete `user_badges.stat` (never used; the export no longer lists it).
 
 1. **Rate limits**: production already has rate limiting enabled with
    `CF-Connecting-IP` as the trusted proxy header; the only rule today is
