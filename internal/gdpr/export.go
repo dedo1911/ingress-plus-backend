@@ -22,7 +22,7 @@ var (
 		"onboardingState", "agentStatsApiKey", "theGridApiKey", "statsTrackerProApiKey",
 		"created", "updated",
 	}
-	userBadgeFields = []string{"id", "badge", "tier", "hasWings", "created", "updated"}
+	userBadgeFields = []string{"id", "badge", "tier", "stat", "hasWings", "created", "updated"}
 	tokenFields     = []string{"id", "label", "last_used_at", "created"}
 	// "access" (other agents' ids) and "review_notes" (admin notes) are
 	// deliberately absent, here and on versions.
@@ -40,7 +40,7 @@ var (
 		"released_at", "uploader_ign", "uploader_faction", "level", "approved", "topic",
 		"destination", "original_data", "created", "updated",
 	}
-	uploadFields    = []string{"id", "media_url_id", "uploader_ign", "uploader_faction", "player", "created", "updated"}
+	uploadFields    = []string{"id", "media_url_id", "uploader_ign", "uploader_faction", "agent_guid_hashed", "player", "created", "updated"}
 	bugReportFields = []string{
 		"id", "title", "description", "ingress_version", "reproduction_steps", "status",
 		"attachments", "created", "updated",
@@ -77,7 +77,7 @@ func pickAll(records []*core.Record, fields []string) []map[string]any {
 }
 
 // Export gathers everything the site holds about user into one JSON-ready
-// map. A missing bug-tracker collection yields an empty section; any other
+// map. A missing optional collection yields an empty section; any other
 // missing collection is an error.
 func Export(app core.App, user *core.Record) (map[string]any, error) {
 	uid := user.Id
@@ -121,6 +121,11 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 
 	var iitc, mediagress, bugs = map[string]any{}, map[string]any{}, map[string]any{}
 
+	keys, err := exportNL1331Keys(app, uid)
+	if err != nil {
+		return nil, err
+	}
+
 	if iitc["tokens"], err = section("iitc_tokens", owned("user", uid), tokenFields); err != nil {
 		return nil, err
 	}
@@ -150,9 +155,17 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		if mediagress["discoveredMedias"], err = section("medias", dbx.In("player", ids...), mediaFields); err != nil {
 			return nil, err
 		}
-		if mediagress["uploads"], err = section("media_uploads", dbx.In("player", ids...), uploadFields); err != nil {
+		uploads, err := section("media_uploads", dbx.In("player", ids...), uploadFields)
+		if err != nil {
 			return nil, err
 		}
+		for _, u := range uploads {
+			// Mostly unused: only worth showing when it holds something.
+			if u["agent_guid_hashed"] == "" {
+				delete(u, "agent_guid_hashed")
+			}
+		}
+		mediagress["uploads"] = uploads
 	}
 
 	if bugs["reports"], err = section("bug_reports", owned("reporter", uid), bugReportFields); err != nil {
@@ -174,6 +187,7 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		"iitc":       iitc,
 		"mediagress": mediagress,
 		"bugs":       bugs,
+		"nl1331":     map[string]any{"keysOwned": keys},
 		"notes":      exportNotes,
 	}, nil
 }
@@ -205,6 +219,39 @@ func exportBadges(app core.App, uid string) ([]map[string]any, error) {
 	for i, r := range rows {
 		out[i]["badge"] = r.GetString("badge")
 		out[i]["badgeTitle"] = titles[r.GetString("badge")]
+	}
+	return out, nil
+}
+
+// exportNL1331Keys lists the legacy NL-1331 portal keys the user owns, with
+// the portal name resolved from nl1331_keys.
+func exportNL1331Keys(app core.App, uid string) ([]map[string]any, error) {
+	rows, err := findRecords(app, "user_nl_keys_owned", owned("user", uid))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+
+	ids := make([]any, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.GetString("portal_name"))
+	}
+	portals, err := findRecords(app, "nl1331_keys", dbx.In("id", ids...))
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(portals))
+	for _, p := range portals {
+		names[p.Id] = p.GetString("portal_name")
+	}
+	for _, r := range rows {
+		portal := r.GetString("portal_name")
+		out = append(out, map[string]any{
+			"id": r.Id, "portal": portal, "portalName": names[portal], "created": r.Get("created"),
+		})
 	}
 	return out, nil
 }

@@ -13,12 +13,13 @@ import (
 )
 
 // NewApp returns a test app with every collection the GDPR code touches. The
-// relations to players and users are deliberately the awkward kind: the
-// medias/uploads -> players relations cascade-delete (so the code must clear
-// the link before removing a player, or the Media itself would go), and the
-// bug relations are required and do not cascade (so the code must delete in
-// the right order or the user delete fails).
-func NewApp(t testing.TB, withBugTracker bool) *tests.TestApp {
+// required/cascade flags of every relation mirror the live production schema,
+// so the tests prove deletion works against the real constraints: notably
+// bug_reports.reporter, bug_comments.user and user_nl_keys_owned.user are
+// required and do NOT cascade, so the user delete fails unless those rows are
+// removed first. withOptional adds the collections that may be absent in
+// production (the bug tracker and the legacy NL-1331 key tables).
+func NewApp(t testing.TB, withOptional bool) *tests.TestApp {
 	t.Helper()
 	app, err := tests.NewTestApp()
 	if err != nil {
@@ -51,9 +52,10 @@ func NewApp(t testing.TB, withBugTracker bool) *tests.TestApp {
 	badges := base("badges", &core.TextField{Name: "title"})
 	save(t, app, badges)
 	save(t, app, base("user_badges",
-		rel("user", users.Id, true, false),
-		rel("badge", badges.Id, true, false),
+		rel("user", users.Id, false, true),
+		rel("badge", badges.Id, false, true),
 		&core.NumberField{Name: "tier"},
+		&core.NumberField{Name: "stat"},
 		&core.BoolField{Name: "hasWings"},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
@@ -71,17 +73,28 @@ func NewApp(t testing.TB, withBugTracker bool) *tests.TestApp {
 		&core.TextField{Name: "uploader_ign"},
 		&core.TextField{Name: "uploader_faction"},
 		&core.JSONField{Name: "original_data", MaxSize: 1 << 20},
-		rel("player", players.Id, false, true),
+		rel("player", players.Id, false, false),
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	))
-	save(t, app, base("media_uploads",
-		&core.NumberField{Name: "media_url_id"},
+	uploads := base("media_uploads",
+		&core.TextField{Name: "media_url_id"},
 		&core.TextField{Name: "uploader_ign"},
 		&core.TextField{Name: "uploader_faction"},
-		rel("player", players.Id, false, true),
-	))
+		&core.TextField{Name: "agent_guid_hashed"},
+		rel("player", players.Id, false, false),
+	)
+	uploads.AddIndex("idx_media_uploads_url_ign", true, "media_url_id, uploader_ign", "")
+	save(t, app, uploads)
 
-	if withBugTracker {
+	if withOptional {
+		keys := base("nl1331_keys", &core.TextField{Name: "portal_name", Required: true})
+		save(t, app, keys)
+		save(t, app, base("user_nl_keys_owned",
+			rel("user", users.Id, true, false),
+			rel("portal_name", keys.Id, true, true),
+			&core.AutodateField{Name: "created", OnCreate: true},
+		))
+
 		reports := base("bug_reports",
 			rel("reporter", users.Id, true, false),
 			&core.TextField{Name: "title"},
@@ -90,13 +103,13 @@ func NewApp(t testing.TB, withBugTracker bool) *tests.TestApp {
 		)
 		save(t, app, reports)
 		save(t, app, base("bug_comments",
-			rel("bug", reports.Id, true, false),
+			rel("bug", reports.Id, true, true),
 			rel("user", users.Id, true, false),
 			&core.TextField{Name: "comment"},
 		))
 		save(t, app, base("bug_upvotes",
-			rel("bug", reports.Id, true, false),
-			rel("user", users.Id, true, false),
+			rel("bug", reports.Id, true, true),
+			rel("user", users.Id, true, true),
 		))
 	}
 	return app

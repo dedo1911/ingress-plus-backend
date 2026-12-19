@@ -21,10 +21,14 @@ var (
 
 // DeleteResult is what the caller is told was removed.
 type DeleteResult struct {
-	PluginsDeleted   int
-	PlayersDeleted   int
-	MediasAnonymised int
-	UploadsDeleted   int
+	PluginsDeleted int
+	// Nl1331KeysDeleted counts rows of the legacy user_nl_keys_owned
+	// collection, whose required, non-cascading user relation would
+	// otherwise block deleting the account.
+	Nl1331KeysDeleted int
+	PlayersDeleted    int
+	MediasAnonymised  int
+	UploadsDeleted    int
 }
 
 // ConfirmTarget is the text an agent must type to confirm deleting their
@@ -100,7 +104,7 @@ func Delete(app core.App, userID, confirm string, deletePlugins bool) (DeleteRes
 		if hasReports {
 			onMyReports := dbx.NewExp("bug IN (SELECT id FROM bug_reports WHERE reporter = {:uid})", dbx.Params{"uid": userID})
 			for _, collection := range []string{"bug_comments", "bug_upvotes"} {
-				if err := deleteRecords(txApp, collection, onMyReports); err != nil {
+				if _, err := deleteRecords(txApp, collection, onMyReports); err != nil {
 					return err
 				}
 			}
@@ -111,9 +115,14 @@ func Delete(app core.App, userID, confirm string, deletePlugins bool) (DeleteRes
 			{"bug_reports", "reporter"},
 			{"user_badges", "user"},
 			{"iitc_tokens", "user"},
+			{"user_nl_keys_owned", "user"},
 		} {
-			if err := deleteRecords(txApp, step.collection, owned(step.column, userID)); err != nil {
+			n, err := deleteRecords(txApp, step.collection, owned(step.column, userID))
+			if err != nil {
 				return err
+			}
+			if step.collection == "user_nl_keys_owned" {
+				res.Nl1331KeysDeleted = n
 			}
 		}
 
@@ -144,24 +153,28 @@ func Delete(app core.App, userID, confirm string, deletePlugins bool) (DeleteRes
 	return res, nil
 }
 
-func deleteRecords(txApp core.App, collection string, expr dbx.Expression) error {
+// deleteRecords deletes the matching records and returns how many it removed
+// itself (one a cascade already took is not counted).
+func deleteRecords(txApp core.App, collection string, expr dbx.Expression) (int, error) {
 	records, err := findRecords(txApp, collection, expr)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	deleted := 0
 	for _, r := range records {
 		// An earlier step may have removed it already (cascade).
 		if _, err := txApp.FindRecordById(collection, r.Id); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
-			return err
+			return 0, err
 		}
 		if err := txApp.Delete(r); err != nil {
-			return fmt.Errorf("deleting %s %s: %w", collection, r.Id, err)
+			return 0, fmt.Errorf("deleting %s %s: %w", collection, r.Id, err)
 		}
+		deleted++
 	}
-	return nil
+	return deleted, nil
 }
 
 // deleteMediagress anonymises the discoveries and deletes the upload log of
