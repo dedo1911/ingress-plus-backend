@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -163,13 +164,11 @@ func TestGDPRDeleteSucceedsAndInvalidatesTheToken(t *testing.T) {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 	var body struct {
-		Deleted        bool `json:"deleted"`
-		PluginsDeleted int  `json:"pluginsDeleted"`
-		NL1331         int  `json:"nl1331VisitsDeleted"`
-		NL1331Letters  int  `json:"nl1331LettersDeleted"`
-		Mediagress     struct {
-			PlayersDeleted, MediasAnonymised, UploadsDeleted int
-		} `json:"mediagress"`
+		Deleted        bool           `json:"deleted"`
+		PluginsDeleted int            `json:"pluginsDeleted"`
+		NL1331         int            `json:"nl1331VisitsDeleted"`
+		NL1331Letters  int            `json:"nl1331LettersDeleted"`
+		Mediagress     map[string]int `json:"mediagress"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || !body.Deleted || body.PluginsDeleted != 1 {
 		t.Errorf("body = %s (%v)", rec.Body, err)
@@ -177,8 +176,11 @@ func TestGDPRDeleteSucceedsAndInvalidatesTheToken(t *testing.T) {
 	if body.NL1331 != 0 || body.NL1331Letters != 0 {
 		t.Errorf("nl1331 counters = %d / %d, want 0", body.NL1331, body.NL1331Letters)
 	}
-	if !strings.Contains(rec.Body.String(), `"mediagress":{"playersDeleted":0,"mediasAnonymised":0,"uploadsDeleted":0}`) {
-		t.Errorf("mediagress counters missing or misnamed: %s", rec.Body)
+	// Compared decoded, not as a substring: the response is a map and
+	// PocketBase's JSON encoder does not keep key order stable, so a string
+	// match failed at random in CI.
+	if want := map[string]int{"playersDeleted": 0, "mediasAnonymised": 0, "uploadsDeleted": 0}; !maps.Equal(body.Mediagress, want) {
+		t.Errorf("mediagress counters = %v, want %v", body.Mediagress, want)
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q", got)
