@@ -40,6 +40,18 @@ func findRecords(app core.App, collection string, expr dbx.Expression) ([]*core.
 	return app.FindAllRecords(collection, expr)
 }
 
+// collectionExists reports whether a bug-tracker collection is present. Like
+// findRecords it only treats "not found" as absence.
+func collectionExists(app core.App, collection string) (bool, error) {
+	if _, err := app.FindCachedCollectionByNameOrId(collection); err != nil {
+		if bugTrackerCollections[collection] && errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // owned is the common "column = this user" expression, bound as a parameter.
 func owned(column, userID string) dbx.Expression {
 	return dbx.HashExp{column: userID}

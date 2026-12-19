@@ -1,6 +1,7 @@
 package gdpr
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -89,13 +90,20 @@ func Delete(app core.App, userID, confirm string, deletePlugins bool) (DeleteRes
 		// Bug reports go first, taking everyone's comments and upvotes on
 		// them along: those would otherwise be orphaned (or block the delete
 		// if the relation is required). Then the user's own, on other reports.
-		if err := deleteRecords(txApp, "bug_comments",
-			dbx.NewExp("bug IN (SELECT id FROM bug_reports WHERE reporter = {:uid})", dbx.Params{"uid": userID})); err != nil {
+		// The subquery needs bug_reports itself; with the bug tracker only
+		// partly present (reports gone, comments left) it would fail the whole
+		// delete, so it is skipped when the reports collection is missing.
+		hasReports, err := collectionExists(txApp, "bug_reports")
+		if err != nil {
 			return err
 		}
-		if err := deleteRecords(txApp, "bug_upvotes",
-			dbx.NewExp("bug IN (SELECT id FROM bug_reports WHERE reporter = {:uid})", dbx.Params{"uid": userID})); err != nil {
-			return err
+		if hasReports {
+			onMyReports := dbx.NewExp("bug IN (SELECT id FROM bug_reports WHERE reporter = {:uid})", dbx.Params{"uid": userID})
+			for _, collection := range []string{"bug_comments", "bug_upvotes"} {
+				if err := deleteRecords(txApp, collection, onMyReports); err != nil {
+					return err
+				}
+			}
 		}
 		for _, step := range []struct{ collection, column string }{
 			{"bug_comments", "user"},
@@ -144,7 +152,10 @@ func deleteRecords(txApp core.App, collection string, expr dbx.Expression) error
 	for _, r := range records {
 		// An earlier step may have removed it already (cascade).
 		if _, err := txApp.FindRecordById(collection, r.Id); err != nil {
-			continue
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return err
 		}
 		if err := txApp.Delete(r); err != nil {
 			return fmt.Errorf("deleting %s %s: %w", collection, r.Id, err)
