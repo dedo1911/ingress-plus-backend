@@ -20,8 +20,10 @@ func RegisterGDPR(se *core.ServeEvent) {
 	se.Router.POST("/api/gdpr/delete", GDPRDelete).Bind(apis.RequireAuth("users"))
 }
 
-// GDPRExport returns everything held about the signed-in agent as one JSON
-// download. Only the user id is logged: the export itself is the sensitive part.
+// GDPRExport returns everything held about the signed-in agent as a ZIP:
+// a readable report, the machine-readable data and a field dictionary (see
+// gdpr.BuildArchive). Only the user id is logged: the export itself is the
+// sensitive part.
 func GDPRExport(e *core.RequestEvent) error {
 	if e.Auth == nil || e.Auth.Collection().Name != "users" {
 		return newErrorResponse(e, errors.New("not a users auth"), http.StatusForbidden, "Sign in with your Ingress Plus account.")
@@ -31,17 +33,24 @@ func GDPRExport(e *core.RequestEvent) error {
 	if err != nil {
 		return newErrorResponse(e, err, http.StatusInternalServerError, "export_failed")
 	}
+	// Built in full before any header is written, so a failure is still a
+	// clean JSON 500 instead of a truncated download.
+	now := time.Now().UTC()
+	archive, err := gdpr.BuildArchive(data, now)
+	if err != nil {
+		return newErrorResponse(e, err, http.StatusInternalServerError, "export_failed")
+	}
 
 	h := e.Response.Header()
 	// A fixed, name-free filename: nothing user-controlled reaches the header.
-	h.Set("Content-Disposition", `attachment; filename="ingress-plus-export-`+time.Now().UTC().Format("2006-01-02")+`.json"`)
+	h.Set("Content-Disposition", `attachment; filename="ingress-plus-export-`+now.Format("2006-01-02")+`.zip"`)
 	// Same as listPlugins; Vary because the body depends on the token.
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("Vary", "Authorization")
 	h.Set("X-Content-Type-Options", "nosniff")
 
 	e.App.Logger().Info("gdpr export", "user", e.Auth.Id)
-	return e.JSON(http.StatusOK, data)
+	return e.Blob(http.StatusOK, "application/zip", archive)
 }
 
 // GDPRDelete deletes the signed-in agent's account. See gdpr.Delete.

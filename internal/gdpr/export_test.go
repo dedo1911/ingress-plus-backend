@@ -110,17 +110,25 @@ func TestExportContainsTheUsersData(t *testing.T) {
 	}
 }
 
+// leakedValues are values that must never reach any output file; leakedKeys are
+// field names that must never appear in data.json (the report may legitimately
+// name them when explaining what it left out).
+func leakedValues(w *world) []string {
+	return []string{
+		"aaaa", "bbbb", // iitc token hashes (hers and bob's)
+		"ADMIN-ONLY-NOTE",                     // plugin / version review notes
+		w.bob.Id, "bob@test.invalid", "h-bob", // another user
+		"bob on alice's", "bob on bob's", "bob bug", "Bob Portal", // another user's bug-tracker / key content
+	}
+}
+
+var leakedKeys = []string{"token_hash", "tokenKey", "password", `"access"`, "review_notes"}
+
 func TestExportLeaksNothingSecretOrForeign(t *testing.T) {
 	w := newWorld(t)
 	_, raw := exportJSON(t, w)
 
-	for _, forbidden := range []string{
-		"token_hash", "aaaa", "bbbb", // iitc token hashes (hers and bob's)
-		"tokenKey", "password", // auth internals
-		`"access"`, "ADMIN-ONLY-NOTE", "review_notes", // plugin access lists / admin notes
-		w.bob.Id, "bob@test.invalid", "h-bob", // another user
-		"bob on alice's", "bob on bob's", "bob bug", "Bob Portal", // another user's bug-tracker content
-	} {
+	for _, forbidden := range append(leakedValues(w), leakedKeys...) {
 		if strings.Contains(raw, forbidden) {
 			t.Errorf("export contains %q", forbidden)
 		}

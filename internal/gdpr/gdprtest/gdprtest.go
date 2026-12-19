@@ -38,6 +38,8 @@ func NewApp(t testing.TB, withOptional bool) *tests.TestApp {
 		&core.TextField{Name: "verification"},
 		&core.BoolField{Name: "supporter"},
 		&core.TextField{Name: "agentStatsApiKey"},
+		&core.TextField{Name: "theGridApiKey"},
+		&core.TextField{Name: "statsTrackerProApiKey"},
 	} {
 		if users.Fields.GetByName(f.GetName()) == nil {
 			users.Fields.Add(f)

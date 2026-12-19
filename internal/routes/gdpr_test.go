@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -105,15 +107,23 @@ func TestGDPRExportHeadersAndBody(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+	if ct := rec.Header().Get("Content-Type"); ct != "application/zip" {
 		t.Errorf("Content-Type = %q", ct)
 	}
 	cd := rec.Header().Get("Content-Disposition")
-	if !strings.HasPrefix(cd, `attachment; filename="ingress-plus-export-`) || !strings.HasSuffix(cd, `.json"`) {
+	if !strings.HasPrefix(cd, `attachment; filename="ingress-plus-export-`) || !strings.HasSuffix(cd, `.zip"`) {
 		t.Errorf("Content-Disposition = %q", cd)
 	}
-	if !strings.Contains(rec.Body.String(), `"alice@test.invalid"`) || !strings.Contains(rec.Body.String(), `"format":1`) {
-		t.Errorf("body = %s", rec.Body)
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatalf("body is not a zip: %v", err)
+	}
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+	}
+	if strings.Join(names, ",") != "report.html,data.json,data-dictionary.json" {
+		t.Errorf("entries = %v", names)
 	}
 }
 

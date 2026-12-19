@@ -10,45 +10,6 @@ import (
 // ExportFormat is bumped when the shape of the export changes incompatibly.
 const ExportFormat = 1
 
-// Every collection is exported through an explicit field allowlist, never by
-// serialising the record. That keeps password hashes, tokenKey, token_hash and
-// anything a future schema change adds out of the file by default; a field
-// that is not listed here is simply not exported. A listed field missing from
-// the live schema is skipped, so the lists can safely name optional fields.
-var (
-	userFields = []string{
-		"id", "email", "username", "display_name", "faction", "avatar", "public", "supporter",
-		"hasUsernameGlow", "newsletterOptIn", "verification", "verified", "emailVisibility",
-		"onboardingState", "agentStatsApiKey", "theGridApiKey", "statsTrackerProApiKey",
-		"created", "updated",
-	}
-	userBadgeFields = []string{"id", "badge", "tier", "stat", "hasWings", "created", "updated"}
-	tokenFields     = []string{"id", "label", "last_used_at", "created"}
-	// "access" (other agents' ids) and "review_notes" (admin notes) are
-	// deliberately absent, here and on versions.
-	pluginFields = []string{
-		"id", "slug", "name", "description", "category", "homepage_url", "icon", "status",
-		"current_version", "created", "updated",
-	}
-	versionFields = []string{
-		"id", "plugin", "version", "changelog", "file", "sha256", "status",
-		"created", "updated",
-	}
-	playerFields = []string{"id", "player_hash", "last_ign", "last_faction", "verified_at", "created", "updated"}
-	mediaFields  = []string{
-		"id", "url_id", "media_id", "image_url", "content_url", "short_description", "description",
-		"released_at", "uploader_ign", "uploader_faction", "level", "approved", "topic",
-		"destination", "original_data", "created", "updated",
-	}
-	uploadFields    = []string{"id", "media_url_id", "uploader_ign", "uploader_faction", "agent_guid_hashed", "player", "created", "updated"}
-	bugReportFields = []string{
-		"id", "title", "description", "ingress_version", "reproduction_steps", "status",
-		"attachments", "created", "updated",
-	}
-	bugCommentFields = []string{"id", "bug", "comment", "created", "updated"}
-	bugUpvoteFields  = []string{"id", "bug", "created", "updated"}
-)
-
 var exportNotes = []string{
 	"Files (bug report attachments, plugin icons, plugin version files) are listed by file name and are not embedded in this export.",
 	"Server logs, backups and copies held by third-party services (email delivery, Telegram, CDN) are not included.",
@@ -56,22 +17,27 @@ var exportNotes = []string{
 	"Mediagress rows are included only when they are linked to your account through a verified Ingress identity.",
 }
 
-// pick copies the allowlisted fields that exist on the record's collection.
-func pick(r *core.Record, fields []string) map[string]any {
-	out := make(map[string]any, len(fields))
-	for _, name := range fields {
-		if r.Collection().Fields.GetByName(name) != nil {
-			out[name] = r.Get(name)
+// pick copies the fields the section lists, and only those, that exist on the
+// record's collection. Every export goes through the section schema (schema.go)
+// rather than serialising the record, so password hashes, tokenKey, token_hash
+// and anything a future schema change adds stay out of the file by default. A
+// listed field missing from the live schema is skipped, and a listed field that
+// is not a column at all (a looked-up name, say) is filled in by the caller.
+func pick(r *core.Record, s *Section) map[string]any {
+	out := make(map[string]any, len(s.Fields))
+	for _, f := range s.Fields {
+		if r.Collection().Fields.GetByName(f.Name) != nil {
+			out[f.Name] = r.Get(f.Name)
 		}
 	}
 	return out
 }
 
-func pickAll(records []*core.Record, fields []string) []map[string]any {
+func pickAll(records []*core.Record, s *Section) []map[string]any {
 	// Non-nil so an empty section serialises as [] rather than null.
 	out := make([]map[string]any, 0, len(records))
 	for _, r := range records {
-		out = append(out, pick(r, fields))
+		out = append(out, pick(r, s))
 	}
 	return out
 }
@@ -111,12 +77,12 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 	}
 
 	// A shared query shape for "rows whose <column> is one of mine".
-	section := func(collection string, expr dbx.Expression, fields []string) ([]map[string]any, error) {
+	section := func(collection string, expr dbx.Expression, s *Section) ([]map[string]any, error) {
 		records, err := findRecords(app, collection, expr)
 		if err != nil {
 			return nil, err
 		}
-		return pickAll(records, fields), nil
+		return pickAll(records, s), nil
 	}
 
 	var iitc, mediagress, bugs = map[string]any{}, map[string]any{}, map[string]any{}
@@ -126,15 +92,15 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		return nil, err
 	}
 
-	if iitc["tokens"], err = section("iitc_tokens", owned("user", uid), tokenFields); err != nil {
+	if iitc["tokens"], err = section("iitc_tokens", owned("user", uid), secTokens); err != nil {
 		return nil, err
 	}
-	if iitc["plugins"], err = section("iitc_plugins", owned("author", uid), pluginFields); err != nil {
+	if iitc["plugins"], err = section("iitc_plugins", owned("author", uid), secPlugins); err != nil {
 		return nil, err
 	}
 	if iitc["versions"], err = section("iitc_plugin_versions",
 		dbx.NewExp("plugin IN (SELECT id FROM iitc_plugins WHERE author = {:uid})", dbx.Params{"uid": uid}),
-		versionFields); err != nil {
+		secVersions); err != nil {
 		return nil, err
 	}
 
@@ -142,7 +108,7 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	mediagress["players"] = pickAll(players, playerFields)
+	mediagress["players"] = pickAll(players, secPlayers)
 	mediagress["discoveredMedias"] = []map[string]any{}
 	mediagress["uploads"] = []map[string]any{}
 	// With no linked player there is nothing provably theirs, and an empty
@@ -152,10 +118,10 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		for i, p := range players {
 			ids[i] = p.Id
 		}
-		if mediagress["discoveredMedias"], err = section("medias", dbx.In("player", ids...), mediaFields); err != nil {
+		if mediagress["discoveredMedias"], err = section("medias", dbx.In("player", ids...), secMedias); err != nil {
 			return nil, err
 		}
-		uploads, err := section("media_uploads", dbx.In("player", ids...), uploadFields)
+		uploads, err := section("media_uploads", dbx.In("player", ids...), secUploads)
 		if err != nil {
 			return nil, err
 		}
@@ -168,20 +134,20 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		mediagress["uploads"] = uploads
 	}
 
-	if bugs["reports"], err = section("bug_reports", owned("reporter", uid), bugReportFields); err != nil {
+	if bugs["reports"], err = section("bug_reports", owned("reporter", uid), secReports); err != nil {
 		return nil, err
 	}
-	if bugs["comments"], err = section("bug_comments", owned("user", uid), bugCommentFields); err != nil {
+	if bugs["comments"], err = section("bug_comments", owned("user", uid), secComments); err != nil {
 		return nil, err
 	}
-	if bugs["upvotes"], err = section("bug_upvotes", owned("user", uid), bugUpvoteFields); err != nil {
+	if bugs["upvotes"], err = section("bug_upvotes", owned("user", uid), secUpvotes); err != nil {
 		return nil, err
 	}
 
 	return map[string]any{
 		"format":     ExportFormat,
 		"exportedAt": time.Now().UTC().Format(time.RFC3339),
-		"account":    pick(user, userFields),
+		"account":    pick(user, secAccount),
 		"logins":     map[string]any{"externalAuths": externals, "authOrigins": origins},
 		"badges":     badges,
 		"iitc":       iitc,
@@ -199,7 +165,7 @@ func exportBadges(app core.App, uid string) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := pickAll(rows, userBadgeFields)
+	out := pickAll(rows, secBadges)
 	if len(rows) == 0 {
 		return out, nil
 	}
