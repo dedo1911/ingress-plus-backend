@@ -1,0 +1,135 @@
+package gdpr_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/dedo1911/ingress-plus-backend/internal/gdpr"
+	"github.com/dedo1911/ingress-plus-backend/internal/gdpr/gdprtest"
+)
+
+func exportJSON(t *testing.T, w *world) (map[string]any, string) {
+	t.Helper()
+	user, _ := w.app.FindRecordById("users", w.alice.Id)
+	data, err := gdpr.Export(w.app, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out, string(raw)
+}
+
+func section(t *testing.T, m map[string]any, path ...string) []any {
+	t.Helper()
+	var cur any = m
+	for _, p := range path {
+		cur = cur.(map[string]any)[p]
+	}
+	list, ok := cur.([]any)
+	if !ok {
+		t.Fatalf("%v is %T, want a JSON array", path, cur)
+	}
+	return list
+}
+
+func TestExportContainsTheUsersData(t *testing.T) {
+	w := newWorld(t)
+	out, raw := exportJSON(t, w)
+
+	if out["format"] != float64(1) || out["exportedAt"] == "" {
+		t.Errorf("format/exportedAt: %v %v", out["format"], out["exportedAt"])
+	}
+	account := out["account"].(map[string]any)
+	if account["email"] != "alice@test.invalid" || account["username"] != "alice" || account["agentStatsApiKey"] != "ALICE-AGENTSTATS-KEY" {
+		t.Errorf("account = %v", account)
+	}
+
+	badges := section(t, out, "badges")
+	if len(badges) != 1 || badges[0].(map[string]any)["badgeTitle"] != "Explorer" || badges[0].(map[string]any)["hasWings"] != true {
+		t.Errorf("badges = %v", badges)
+	}
+	if n := len(section(t, out, "iitc", "tokens")); n != 1 {
+		t.Errorf("tokens = %d", n)
+	}
+	if n := len(section(t, out, "iitc", "plugins")); n != 1 {
+		t.Errorf("plugins = %d", n)
+	}
+	versions := section(t, out, "iitc", "versions")
+	if len(versions) != 1 || !strings.HasSuffix(versions[0].(map[string]any)["file"].(string), ".js") ||
+		strings.Contains(versions[0].(map[string]any)["file"].(string), "/") {
+		t.Errorf("versions = %v", versions)
+	}
+	if n := len(section(t, out, "mediagress", "players")); n != 1 {
+		t.Errorf("players = %d", n)
+	}
+	if n := len(section(t, out, "mediagress", "discoveredMedias")); n != 3 {
+		t.Errorf("discoveredMedias = %d, want 3 (nickname-only rows are not provably hers)", n)
+	}
+	if n := len(section(t, out, "mediagress", "uploads")); n != 2 {
+		t.Errorf("uploads = %d, want 2", n)
+	}
+	if n := len(section(t, out, "bugs", "reports")); n != 1 {
+		t.Errorf("reports = %d", n)
+	}
+	if n := len(section(t, out, "bugs", "comments")); n != 1 {
+		t.Errorf("comments = %d", n)
+	}
+	if n := len(section(t, out, "bugs", "upvotes")); n != 1 {
+		t.Errorf("upvotes = %d", n)
+	}
+	ext := section(t, out, "logins", "externalAuths")
+	if len(ext) != 1 || ext[0].(map[string]any)["provider"] != "google" || ext[0].(map[string]any)["providerId"] != "g-alice" {
+		t.Errorf("externalAuths = %v", ext)
+	}
+	if o := section(t, out, "logins", "authOrigins"); len(o) != 1 || o[0].(map[string]any)["fingerprint"] != "fp-alice" {
+		t.Errorf("authOrigins = %v", o)
+	}
+	if len(section(t, out, "notes")) == 0 {
+		t.Error("no notes")
+	}
+	if !strings.Contains(raw, "inInventory") {
+		t.Error("original_data of her discoveries should be exported")
+	}
+}
+
+func TestExportLeaksNothingSecretOrForeign(t *testing.T) {
+	w := newWorld(t)
+	_, raw := exportJSON(t, w)
+
+	for _, forbidden := range []string{
+		"token_hash", "aaaa", "bbbb", // iitc token hashes (hers and bob's)
+		"tokenKey", "password", // auth internals
+		`"access"`, "ADMIN-ONLY-NOTE", "review_notes", // plugin access lists / admin notes
+		w.bob.Id, "bob@test.invalid", "h-bob", // another user
+		"bob on alice's", "bob on bob's", "bob bug", // another user's bug-tracker content
+	} {
+		if strings.Contains(raw, forbidden) {
+			t.Errorf("export contains %q", forbidden)
+		}
+	}
+}
+
+func TestExportWithoutLinkedPlayerOrBugTracker(t *testing.T) {
+	app := gdprtest.NewApp(t, false)
+	user := gdprtest.User(t, app, "solo")
+
+	data, err := gdpr.Export(app, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(data)
+	// Empty sections must be [] and not null, so a reader can iterate them.
+	for _, want := range []string{`"discoveredMedias":[]`, `"uploads":[]`, `"reports":[]`, `"comments":[]`, `"upvotes":[]`, `"badges":[]`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("export lacks %s: %s", want, raw)
+		}
+	}
+}

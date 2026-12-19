@@ -1,0 +1,181 @@
+// Package gdprtest builds the PocketBase schema and seed data the gdpr and
+// routes tests share. Collection schemas are not in git, so this mirrors the
+// fields the code touches. It is only imported from tests.
+package gdprtest
+
+import (
+	"testing"
+
+	"github.com/dedo1911/ingress-plus-backend/internal/iitc"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tests"
+	"github.com/pocketbase/pocketbase/tools/filesystem"
+)
+
+// NewApp returns a test app with every collection the GDPR code touches. The
+// relations to players and users are deliberately the awkward kind: the
+// medias/uploads -> players relations cascade-delete (so the code must clear
+// the link before removing a player, or the Media itself would go), and the
+// bug relations are required and do not cascade (so the code must delete in
+// the right order or the user delete fails).
+func NewApp(t testing.TB, withBugTracker bool) *tests.TestApp {
+	t.Helper()
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Cleanup)
+
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []core.Field{
+		&core.TextField{Name: "username"},
+		&core.TextField{Name: "display_name"},
+		&core.TextField{Name: "faction"},
+		&core.TextField{Name: "verification"},
+		&core.BoolField{Name: "supporter"},
+		&core.TextField{Name: "agentStatsApiKey"},
+	} {
+		if users.Fields.GetByName(f.GetName()) == nil {
+			users.Fields.Add(f)
+		}
+	}
+	save(t, app, users)
+
+	if err := iitc.CreateCollections(app); err != nil {
+		t.Fatal(err)
+	}
+
+	badges := base("badges", &core.TextField{Name: "title"})
+	save(t, app, badges)
+	save(t, app, base("user_badges",
+		rel("user", users.Id, true, false),
+		rel("badge", badges.Id, true, false),
+		&core.NumberField{Name: "tier"},
+		&core.BoolField{Name: "hasWings"},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	))
+
+	players := base("players",
+		&core.TextField{Name: "player_hash"},
+		rel("user", users.Id, false, false),
+		&core.TextField{Name: "last_ign"},
+		&core.TextField{Name: "last_faction"},
+	)
+	save(t, app, players)
+	save(t, app, base("medias",
+		&core.TextField{Name: "media_id"},
+		&core.TextField{Name: "uploader_ign"},
+		&core.TextField{Name: "uploader_faction"},
+		&core.JSONField{Name: "original_data", MaxSize: 1 << 20},
+		rel("player", players.Id, false, true),
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	))
+	save(t, app, base("media_uploads",
+		&core.NumberField{Name: "media_url_id"},
+		&core.TextField{Name: "uploader_ign"},
+		&core.TextField{Name: "uploader_faction"},
+		rel("player", players.Id, false, true),
+	))
+
+	if withBugTracker {
+		reports := base("bug_reports",
+			rel("reporter", users.Id, true, false),
+			&core.TextField{Name: "title"},
+			&core.TextField{Name: "description"},
+		)
+		save(t, app, reports)
+		save(t, app, base("bug_comments",
+			rel("bug", reports.Id, true, false),
+			rel("user", users.Id, true, false),
+			&core.TextField{Name: "comment"},
+		))
+		save(t, app, base("bug_upvotes",
+			rel("bug", reports.Id, true, false),
+			rel("user", users.Id, true, false),
+		))
+	}
+	return app
+}
+
+func base(name string, fields ...core.Field) *core.Collection {
+	c := core.NewBaseCollection(name)
+	c.Fields.Add(fields...)
+	return c
+}
+
+func rel(name, collectionID string, required, cascade bool) core.Field {
+	return &core.RelationField{Name: name, CollectionId: collectionID, MaxSelect: 1, Required: required, CascadeDelete: cascade}
+}
+
+func save(t testing.TB, app core.App, m core.Model) {
+	t.Helper()
+	if err := app.Save(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Create saves a record of the named collection with the given fields.
+func Create(t testing.TB, app core.App, collection string, fields map[string]any) *core.Record {
+	t.Helper()
+	col, err := app.FindCollectionByNameOrId(collection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := core.NewRecord(col)
+	for k, v := range fields {
+		r.Set(k, v)
+	}
+	save(t, app, r)
+	return r
+}
+
+// User creates a users record. email is <username>@test.invalid, or
+// nameless@test.invalid when username is empty.
+func User(t testing.TB, app core.App, username string) *core.Record {
+	t.Helper()
+	users, _ := app.FindCollectionByNameOrId("users")
+	r := core.NewRecord(users)
+	email := username + "@test.invalid"
+	if username == "" {
+		email = "nameless@test.invalid"
+	}
+	r.SetEmail(email)
+	r.SetPassword("1234567890")
+	r.Set("username", username)
+	save(t, app, r)
+	return r
+}
+
+// Plugin creates a plugin with one version file, authored by author.
+func Plugin(t testing.TB, app core.App, author *core.Record, slug string, accessUserIDs ...string) *core.Record {
+	t.Helper()
+	p := Create(t, app, "iitc_plugins", map[string]any{
+		"slug": slug, "name": slug, "author": author.Id, "status": "approved",
+		"access": map[string]any{"userIds": accessUserIDs}, "review_notes": "ADMIN-ONLY-NOTE",
+	})
+	file, err := filesystem.NewFileFromBytes([]byte("// ==UserScript=="), "plugin.user.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	Create(t, app, "iitc_plugin_versions", map[string]any{
+		"plugin": p.Id, "version": "1.0.0", "status": "approved", "file": file, "review_notes": "ADMIN-ONLY-NOTE",
+	})
+	return p
+}
+
+// Count returns the number of rows in a collection matching a raw WHERE
+// clause (pass "1=1" for all).
+func Count(t testing.TB, app core.App, collection, where string) int {
+	t.Helper()
+	var out struct {
+		N int `db:"n"`
+	}
+	if err := app.DB().NewQuery("SELECT COUNT(*) n FROM " + collection + " WHERE " + where).One(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out.N
+}
