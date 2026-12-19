@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ingress Plus data export{{if .Username}} for {{.Username}}{{end}}</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; color: #1c1c1c; max-width: 72rem; margin: 0 auto; padding: 1.5rem; }
+  h1 { margin-bottom: .2rem; }
+  h2 { margin-top: 0; }
+  details.section { border: 1px solid #ccc; border-radius: 6px; padding: .8rem 1rem; margin: 1rem 0; }
+  details.section > summary { font-size: 1.15rem; font-weight: 600; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; margin: .6rem 0; }
+  th, td { border: 1px solid #ddd; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  th { background: #f3f3f3; }
+  .scroll { overflow-x: auto; }
+  code { background: #f1f1f1; padding: 0 .25rem; border-radius: 3px; font-size: .9em; }
+  pre { background: #f7f7f7; padding: .6rem; overflow-x: auto; max-height: 24rem; }
+  .warning { border: 2px solid #b45309; background: #fff7ed; padding: .7rem 1rem; border-radius: 6px; }
+  .muted { color: #666; }
+  .iso { color: #666; font-size: .85em; display: block; }
+  .badge { background: #b45309; color: #fff; border-radius: 3px; padding: 0 .35rem; font-size: .75em; margin-left: .3rem; }
+  .empty { color: #888; }
+</style>
+</head>
+<body>
+<h1>Your Ingress Plus data</h1>
+<p>Agent <strong>{{.Username}}</strong> &middot; exported {{.ExportedAt}} &middot; report generated {{.GeneratedAt}}</p>
+
+<p class="warning"><strong>This file contains personal data</strong>, including saved API keys in <code>data.json</code>. Store it securely and do not share it.</p>
+
+<h2>Summary</h2>
+<table>
+<tr><th>Section</th><th>Records</th></tr>
+{{range .Summary}}<tr><td>{{.Label}}</td><td>{{.Count}}</td></tr>
+{{end}}</table>
+
+<details class="section">
+<summary>About this export</summary>
+<p>This archive contains everything Ingress Plus holds about your account, in three files: <code>report.html</code> (this page, for reading), <code>data.json</code> (the same data in a machine-readable form you can move to another service) and <code>data-dictionary.json</code> (what every field means, and what was left out).</p>
+<h3>Why we hold this data</h3>
+<ul>
+<li><strong>Account and profile</strong>: to let you sign in and to show your Agent name, faction and profile.</li>
+<li><strong>Badges</strong>: to keep your Badge collection and show it on your profile.</li>
+<li><strong>Mediagress</strong>: to run the catalogue of in-game Media and credit the Agents who find and upload it.</li>
+<li><strong>IITC plugin store</strong>: to let you connect devices and publish or use plugins.</li>
+<li><strong>Bug tracker</strong>: to collect and discuss bug reports.</li>
+<li><strong>NL-1331 visits</strong>: to keep a record of which NL-1331 Portals you have visited as well as their collected Portal Keys, and your progress on each NL-1331 letter.</li>
+</ul>
+<h3>Who receives or processes it</h3>
+<p>Google (sign-in), Cloudflare (delivery of the site), Mailjet (sending email), Telegram (notifications to the site's administrators) and our hosting provider process data on our behalf.</p>
+<h3>How long we keep it</h3>
+<p>Your data is kept until you delete your account. Technical server logs are kept for 3 days and database backups for 7 days.</p>
+<h3>Where it comes from</h3>
+<p>From you (what you type and choose on the site), from Google when you sign in (email address, display name and profile picture), and from the IITC plugins you use (Mediagress inventory uploads and the Ingress Plus IITC sideloader).</p>
+<h3>Your rights</h3>
+<p>You can edit your details in your settings and delete your account yourself from the same page. For any other request, write to help@ingress.plus. You may also complain to your data protection supervisory authority. The privacy policy is at https://ingress.plus/privacy.</p>
+<h3>Automated decisions</h3>
+<p>Ingress Plus does not make decisions about you by automated means.</p>
+</details>
+
+{{range .Sections}}
+<details class="section" id="{{.Anchor}}" open>
+<summary>{{.Label}}{{if not .Single}} ({{.Count}}){{end}}</summary>
+<p>{{.Explanation}}</p>
+{{if .Single}}
+<div class="scroll"><table>
+<tr><th>Field</th><th>Value</th><th>What this means</th></tr>
+{{$fields := .Fields}}{{range $i, $row := .Rows}}{{$f := index $fields $i}}{{$c := index $row 0}}<tr>
+<td>{{$f.Label}}<br><code>{{$f.Name}}</code></td>
+<td>{{template "cell" $c}}</td>
+<td>{{$f.Explanation}}</td>
+</tr>
+{{end}}</table></div>
+{{else if not .Rows}}
+<p class="muted">Nothing is stored in this section.</p>
+{{else}}
+<div class="scroll"><table>
+<tr>{{range .Columns}}<th>{{.Label}}<br><code>{{.Name}}</code></th>{{end}}</tr>
+{{range .Rows}}<tr>{{range .}}<td>{{template "cell" .}}</td>{{end}}</tr>
+{{end}}</table></div>
+<details>
+<summary>What the columns mean</summary>
+<table>
+<tr><th>Field</th><th>What this means</th></tr>
+{{range .Fields}}<tr><td>{{.Label}} (<code>{{.Name}}</code>)</td><td>{{.Explanation}}</td></tr>
+{{end}}</table>
+</details>
+{{end}}
+{{if .Omitted}}
+<p class="muted">Left out of this section:</p>
+<ul class="muted">
+{{range .Omitted}}<li><strong>{{.Label}}</strong> (<code>{{.Field}}</code>): {{.Reason}}</li>
+{{end}}</ul>
+{{end}}
+</details>
+{{end}}
+
+<details class="section" open>
+<summary>What is not included, and why</summary>
+<ul>
+{{range .Omitted}}<li><strong>{{.Label}}</strong>: {{.Reason}}</li>
+{{end}}</ul>
+</details>
+</body>
+</html>
+{{define "cell"}}{{if .Pre}}<details><summary>Show data</summary><pre>{{.Pre}}</pre></details>{{else if .Text}}{{.Text}}{{if .ISO}}<span class="iso">{{.ISO}}</span>{{end}}{{if .Sensitive}}<span class="badge">Sensitive</span>{{end}}{{else}}<span class="empty">&mdash;</span>{{end}}{{if .Sensitive}}{{if eq .Text "not set"}}{{else}}<span class="iso">full value in data.json; remove it under Badges &rarr; Import if no longer needed</span>{{end}}{{end}}{{end}}
