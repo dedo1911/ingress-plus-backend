@@ -10,7 +10,7 @@ impersonation token works, which is how an emailed request is served):
   `deletePlugins` must be literally `true` if the agent authors any IITC plugin.
   Errors: `400 confirm_mismatch`, `400 plugins_not_acknowledged`,
   `400 invalid_body`, `500 delete_failed` (rolled back).
-  Success: `{"deleted":true,"pluginsDeleted":N,"nl1331VisitsDeleted":N,"mediagress":{"playersDeleted":N,"mediasAnonymised":N,"uploadsDeleted":N}}`.
+  Success: `{"deleted":true,"pluginsDeleted":N,"nl1331VisitsDeleted":N,"nl1331LettersDeleted":N,"mediagress":{"playersDeleted":N,"mediasAnonymised":N,"uploadsDeleted":N}}`.
 
 Code: [internal/gdpr](../internal/gdpr), [internal/routes/gdpr.go](../internal/routes/gdpr.go).
 
@@ -34,6 +34,7 @@ id, still `200`), because by then the rows are gone.
 | `bug_reports` by the agent | deleted, together with **everyone's** comments/upvotes on them |
 | `bug_comments`, `bug_upvotes` by the agent elsewhere | deleted |
 | `user_nl_visits` (NL-1331 Portals the agent visited / Portal Keys held; no website code uses it yet) | deleted before the user: its `user` relation is required and does **not** cascade, so it blocks the account delete otherwise. Counted as `nl1331VisitsDeleted`. |
+| `user_nl_letters` (per-letter NL-1331 progress and Portal Keys held) | deleted before the user, same reason (required, non-cascading `user` relation). Counted as `nl1331LettersDeleted`. |
 | `medias` / `media_uploads` matched only by nickname | **untouched** — see below |
 | other users' `iitc_plugins.access`, `email_campaigns.targeting` | dangling user ids left as is |
 | `_logs`, backups, Telegram, Mailjet, Cloudflare | not deletable here; see retention below |
@@ -49,7 +50,7 @@ Anonymised discoveries count under `UNKNOWN` in the contributor statistics
 (the existing scrub convention); `players.ClaimHistory` refuses to claim it.
 
 Skipping rules: only `bug_reports`, `bug_comments`, `bug_upvotes`,
-`user_nl_visits` and `nl1331_keys` may be absent (unused, or a feature that is not live yet). Any
+`user_nl_visits`, `user_nl_letters` and `nl1331_portals` may be absent (unused, or a feature that is not live yet). Any
 other missing collection fails the request. The "comments/upvotes on my
 reports" step is skipped when `bug_reports` itself is missing.
 
@@ -99,13 +100,15 @@ backups and processors' own copies.
 
 Checked against the live schema (read-only) on 2026-12-19.
 
-0. **Before deploying this code: rename `user_nl_keys_owned` to
-   `user_nl_visits` and add `interaction_status` + `owned_keys`.** The code only
-   knows the new name. Fields of `user_nl_visits`: `user` (relation to users,
-   required, no cascade), `portal_name` (relation to `nl1331_keys`, required,
-   cascade), `interaction_status` (select: `none` / `visited` / `captured`,
-   optional), `owned_keys` (integer, min 0, optional), `created`, `updated`.
-   Also drop the never-used `user_badges.stat`, and `media_uploads.agent_guid_hashed`
+0. **NL-1331 schema**: production already has the final shape, nothing to
+   change. `user_nl_visits`: `user` (relation to users, required, no cascade),
+   `portal_name` (relation to `nl1331_portals`, required, cascade),
+   `interaction_status` (select: `none` / `visited` / `captured`), `owned_keys`
+   (integer, min 0). `user_nl_letters`: `user` (required, no cascade), `letter`
+   (text, an `nl1331_portals.portal_name`), `interaction_status`, `owned_keys`,
+   unique on (`user`, `letter`). `nl1331_portals` (public) holds `portal_name`,
+   `portal_image`, `portal_guid`; the `nl1331_counts` / `nl1331_letter_counts`
+   views are derived, so nothing to export or delete. Also drop the never-used `user_badges.stat`, and `media_uploads.agent_guid_hashed`
    (never populated, superseded by the `player` relation; dropping it is
    [player-identity.md](player-identity.md) rollout step 7). The export no longer
    lists either.
@@ -116,7 +119,7 @@ Checked against the live schema (read-only) on 2026-12-19.
    `POST /api/gdpr/delete` (audience: authenticated).
 2. **Relations**: nothing to change. The live constraints are what the code and
    tests assume: `bug_reports.reporter`, `bug_comments.user` and
-   `user_nl_visits.user` are required without cascade (the code deletes
+   `user_nl_visits.user` and `user_nl_letters.user` are required without cascade (the code deletes
    those rows first); `players.user`, `medias.player` and `media_uploads.player`
    are optional without cascade (the code clears/deletes them before the
    players go). Re-check this if a new collection gets a relation to `users`:
