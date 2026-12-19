@@ -87,7 +87,7 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 
 	var iitc, mediagress, bugs = map[string]any{}, map[string]any{}, map[string]any{}
 
-	keys, err := exportNL1331Keys(app, uid)
+	visits, err := exportNL1331Visits(app, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		"iitc":       iitc,
 		"mediagress": mediagress,
 		"bugs":       bugs,
-		"nl1331":     map[string]any{"keysOwned": keys},
+		"nl1331":     map[string]any{"visits": visits},
 		"notes":      exportNotes,
 	}, nil
 }
@@ -189,10 +189,10 @@ func exportBadges(app core.App, uid string) ([]map[string]any, error) {
 	return out, nil
 }
 
-// exportNL1331Keys lists the legacy NL-1331 portal keys the user owns, with
-// the portal name resolved from nl1331_keys.
-func exportNL1331Keys(app core.App, uid string) ([]map[string]any, error) {
-	rows, err := findRecords(app, "user_nl_keys_owned", owned("user", uid))
+// exportNL1331Visits lists the NL-1331 Portals the user recorded, with the
+// Portal name resolved from nl1331_keys.
+func exportNL1331Visits(app core.App, uid string) ([]map[string]any, error) {
+	rows, err := findRecords(app, "user_nl_visits", owned("user", uid))
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +216,9 @@ func exportNL1331Keys(app core.App, uid string) ([]map[string]any, error) {
 	for _, r := range rows {
 		portal := r.GetString("portal_name")
 		out = append(out, map[string]any{
-			"id": r.Id, "portal": portal, "portalName": names[portal], "created": r.Get("created"),
+			"id": r.Id, "portal": portal, "portalName": names[portal],
+			"interaction_status": r.Get("interaction_status"), "owned_keys": r.Get("owned_keys"),
+			"created": r.Get("created"), "updated": r.Get("updated"),
 		})
 	}
 	return out, nil

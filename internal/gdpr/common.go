@@ -14,16 +14,16 @@ import (
 const usersCollection = "users"
 
 // optionalCollections are the only collections allowed to be absent: the bug
-// tracker is unused and likely to be removed, and the NL-1331 key tables are a
-// legacy collection that no code references. Every other collection holding
-// user data is part of the product, so a missing one is a deployment error
-// that must fail the request, not be skipped as "nothing to delete".
+// tracker is unused and likely to be removed, and the NL-1331 tables belong to
+// a feature that is not live yet. Every other collection holding user data is
+// part of the product, so a missing one is a deployment error that must fail
+// the request, not be skipped as "nothing to delete".
 var optionalCollections = map[string]bool{
-	"bug_reports":        true,
-	"bug_comments":       true,
-	"bug_upvotes":        true,
-	"user_nl_keys_owned": true,
-	"nl1331_keys":        true,
+	"bug_reports":    true,
+	"bug_comments":   true,
+	"bug_upvotes":    true,
+	"user_nl_visits": true,
+	"nl1331_keys":    true,
 }
 
 // findRecords returns every record of a collection matching expr (all of them

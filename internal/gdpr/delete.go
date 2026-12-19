@@ -22,13 +22,12 @@ var (
 // DeleteResult is what the caller is told was removed.
 type DeleteResult struct {
 	PluginsDeleted int
-	// Nl1331KeysDeleted counts rows of the legacy user_nl_keys_owned
-	// collection, whose required, non-cascading user relation would
-	// otherwise block deleting the account.
-	Nl1331KeysDeleted int
-	PlayersDeleted    int
-	MediasAnonymised  int
-	UploadsDeleted    int
+	// Nl1331VisitsDeleted counts rows of user_nl_visits, whose required,
+	// non-cascading user relation would otherwise block deleting the account.
+	Nl1331VisitsDeleted int
+	PlayersDeleted      int
+	MediasAnonymised    int
+	UploadsDeleted      int
 }
 
 // ConfirmTarget is the text an agent must type to confirm deleting their
@@ -115,14 +114,14 @@ func Delete(app core.App, userID, confirm string, deletePlugins bool) (DeleteRes
 			{"bug_reports", "reporter"},
 			{"user_badges", "user"},
 			{"iitc_tokens", "user"},
-			{"user_nl_keys_owned", "user"},
+			{"user_nl_visits", "user"},
 		} {
 			n, err := deleteRecords(txApp, step.collection, owned(step.column, userID))
 			if err != nil {
 				return err
 			}
-			if step.collection == "user_nl_keys_owned" {
-				res.Nl1331KeysDeleted = n
+			if step.collection == "user_nl_visits" {
+				res.Nl1331VisitsDeleted = n
 			}
 		}
 

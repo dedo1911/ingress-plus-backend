@@ -327,13 +327,16 @@ var (
 	}
 
 	secKeys = &Section{
-		Key: "nl1331.keysOwned", Label: "NL-1331 keys you own",
-		Explanation: "A retired feature in which agents recorded which NL-1331 portal keys they own. No part of the current site uses it.",
+		Key: "nl1331.visits", Label: "NL-1331 visits you recorded",
+		Explanation: "A feature which allows Agents to record which NL-1331 Portal they have visited as well as how many Portal Keys they hold for each Portal.",
 		Fields: []Field{
 			id(),
-			rel("portal", "Portal ID", "Internal identifier of the portal."),
-			txt("portalName", "Portal name", "The portal's name, looked up for readability."),
+			rel("portal", "Portal ID", "Internal identifier of the Portal."),
+			txt("portalName", "Portal name", "The Portal's name, looked up for readability. It is not part of your own record."),
+			txt("interaction_status", "Interaction status", "Whether you visited or captured this NL-1331 Portal, or did not interact with it."),
+			num("owned_keys", "Portal Keys owned", "How many Portal Keys you hold for this Portal."),
 			created("Recorded on"),
+			updated(),
 		},
 		Omitted: []Omission{ownerOmission("user", "Owner")},
 	}

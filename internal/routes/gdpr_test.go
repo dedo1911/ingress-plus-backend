@@ -165,7 +165,7 @@ func TestGDPRDeleteSucceedsAndInvalidatesTheToken(t *testing.T) {
 	var body struct {
 		Deleted        bool `json:"deleted"`
 		PluginsDeleted int  `json:"pluginsDeleted"`
-		NL1331         int  `json:"nl1331KeysDeleted"`
+		NL1331         int  `json:"nl1331VisitsDeleted"`
 		Mediagress     struct {
 			PlayersDeleted, MediasAnonymised, UploadsDeleted int
 		} `json:"mediagress"`

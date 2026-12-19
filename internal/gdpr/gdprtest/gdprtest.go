@@ -10,15 +10,16 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"github.com/pocketbase/pocketbase/tools/types"
 )
 
 // NewApp returns a test app with every collection the GDPR code touches. The
 // required/cascade flags of every relation mirror the live production schema,
 // so the tests prove deletion works against the real constraints: notably
-// bug_reports.reporter, bug_comments.user and user_nl_keys_owned.user are
+// bug_reports.reporter, bug_comments.user and user_nl_visits.user are
 // required and do NOT cascade, so the user delete fails unless those rows are
 // removed first. withOptional adds the collections that may be absent in
-// production (the bug tracker and the legacy NL-1331 key tables).
+// production (the bug tracker and the NL-1331 tables).
 func NewApp(t testing.TB, withOptional bool) *tests.TestApp {
 	t.Helper()
 	app, err := tests.NewTestApp()
@@ -57,7 +58,6 @@ func NewApp(t testing.TB, withOptional bool) *tests.TestApp {
 		rel("user", users.Id, false, true),
 		rel("badge", badges.Id, false, true),
 		&core.NumberField{Name: "tier"},
-		&core.NumberField{Name: "stat"},
 		&core.BoolField{Name: "hasWings"},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
@@ -91,10 +91,13 @@ func NewApp(t testing.TB, withOptional bool) *tests.TestApp {
 	if withOptional {
 		keys := base("nl1331_keys", &core.TextField{Name: "portal_name", Required: true})
 		save(t, app, keys)
-		save(t, app, base("user_nl_keys_owned",
+		save(t, app, base("user_nl_visits",
 			rel("user", users.Id, true, false),
 			rel("portal_name", keys.Id, true, true),
+			&core.SelectField{Name: "interaction_status", MaxSelect: 1, Values: []string{"none", "visited", "captured"}},
+			&core.NumberField{Name: "owned_keys", OnlyInt: true, Min: types.Pointer(0.0)},
 			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 		))
 
 		reports := base("bug_reports",

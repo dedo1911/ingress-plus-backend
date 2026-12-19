@@ -10,7 +10,7 @@ impersonation token works, which is how an emailed request is served):
   `deletePlugins` must be literally `true` if the agent authors any IITC plugin.
   Errors: `400 confirm_mismatch`, `400 plugins_not_acknowledged`,
   `400 invalid_body`, `500 delete_failed` (rolled back).
-  Success: `{"deleted":true,"pluginsDeleted":N,"nl1331KeysDeleted":N,"mediagress":{"playersDeleted":N,"mediasAnonymised":N,"uploadsDeleted":N}}`.
+  Success: `{"deleted":true,"pluginsDeleted":N,"nl1331VisitsDeleted":N,"mediagress":{"playersDeleted":N,"mediasAnonymised":N,"uploadsDeleted":N}}`.
 
 Code: [internal/gdpr](../internal/gdpr), [internal/routes/gdpr.go](../internal/routes/gdpr.go).
 
@@ -33,7 +33,7 @@ id, still `200`), because by then the rows are gone.
 | `media_uploads` where `player` is one of theirs | deleted (renaming would collide on the unique `(media_url_id, uploader_ign)` index) |
 | `bug_reports` by the agent | deleted, together with **everyone's** comments/upvotes on them |
 | `bug_comments`, `bug_upvotes` by the agent elsewhere | deleted |
-| `user_nl_keys_owned` (legacy NL-1331 keys; no code references it) | deleted before the user: its `user` relation is required and does **not** cascade, so it blocks the account delete otherwise. Counted as `nl1331KeysDeleted`. |
+| `user_nl_visits` (legacy NL-1331 keys; no code references it) | deleted before the user: its `user` relation is required and does **not** cascade, so it blocks the account delete otherwise. Counted as `nl1331VisitsDeleted`. |
 | `medias` / `media_uploads` matched only by nickname | **untouched** — see below |
 | other users' `iitc_plugins.access`, `email_campaigns.targeting` | dangling user ids left as is |
 | `_logs`, backups, Telegram, Mailjet, Cloudflare | not deletable here; see retention below |
@@ -49,7 +49,7 @@ Anonymised discoveries count under `UNKNOWN` in the contributor statistics
 (the existing scrub convention); `players.ClaimHistory` refuses to claim it.
 
 Skipping rules: only `bug_reports`, `bug_comments`, `bug_upvotes`,
-`user_nl_keys_owned` and `nl1331_keys` may be absent (unused or legacy). Any
+`user_nl_visits` and `nl1331_keys` may be absent (unused or legacy). Any
 other missing collection fails the request. The "comments/upvotes on my
 reports" step is skipped when `bug_reports` itself is missing.
 
@@ -106,7 +106,7 @@ Checked against the live schema (read-only) on 2026-12-19.
    `POST /api/gdpr/delete` (audience: authenticated).
 2. **Relations**: nothing to change. The live constraints are what the code and
    tests assume: `bug_reports.reporter`, `bug_comments.user` and
-   `user_nl_keys_owned.user` are required without cascade (the code deletes
+   `user_nl_visits.user` are required without cascade (the code deletes
    those rows first); `players.user`, `medias.player` and `media_uploads.player`
    are optional without cascade (the code clears/deletes them before the
    players go). Re-check this if a new collection gets a relation to `users`:

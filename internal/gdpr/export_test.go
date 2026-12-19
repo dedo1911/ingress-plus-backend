@@ -98,9 +98,13 @@ func TestExportContainsTheUsersData(t *testing.T) {
 	if o := section(t, out, "logins", "authOrigins"); len(o) != 1 || o[0].(map[string]any)["fingerprint"] != "fp-alice" {
 		t.Errorf("authOrigins = %v", o)
 	}
-	keys := section(t, out, "nl1331", "keysOwned")
-	if len(keys) != 1 || keys[0].(map[string]any)["portalName"] != "Alice Portal" || keys[0].(map[string]any)["portal"] == "" {
-		t.Errorf("nl1331 keys = %v", keys)
+	visits := section(t, out, "nl1331", "visits")
+	if len(visits) != 1 {
+		t.Fatalf("nl1331 visits = %v", visits)
+	}
+	v := visits[0].(map[string]any)
+	if v["portalName"] != "Alice Portal" || v["portal"] == "" || v["interaction_status"] != "captured" || v["owned_keys"] != float64(3) {
+		t.Errorf("nl1331 visit = %v", v)
 	}
 	if len(section(t, out, "notes")) == 0 {
 		t.Error("no notes")
@@ -145,7 +149,7 @@ func TestExportWithoutLinkedPlayerOrBugTracker(t *testing.T) {
 	}
 	raw, _ := json.Marshal(data)
 	// Empty sections must be [] and not null, so a reader can iterate them.
-	for _, want := range []string{`"discoveredMedias":[]`, `"uploads":[]`, `"reports":[]`, `"keysOwned":[]`, `"comments":[]`, `"upvotes":[]`, `"badges":[]`} {
+	for _, want := range []string{`"discoveredMedias":[]`, `"uploads":[]`, `"reports":[]`, `"visits":[]`, `"comments":[]`, `"upvotes":[]`, `"badges":[]`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("export lacks %s: %s", want, raw)
 		}
