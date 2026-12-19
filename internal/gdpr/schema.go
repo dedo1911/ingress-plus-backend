@@ -277,7 +277,6 @@ var (
 			txt("media_url_id", "Catalogue number", "The catalogue number of the Media item you uploaded."),
 			txt("uploader_ign", "Agent name used", "The Agent name sent with the upload."),
 			txt("uploader_faction", "Faction used", "The faction sent with the upload."),
-			txt("agent_guid_hashed", "Hashed Player GUID", "An older hashed form of your Player GUID. Only listed when it holds a value."),
 			rel("player", "Linked identity ID", "Internal identifier of the linked Ingress identity the upload is attributed to."),
 			created("Uploaded on"),
 			updated(),

@@ -93,8 +93,7 @@ password / `tokenKey`, `iitc_tokens.token_hash`, `iitc_plugins.access` (other
 agents' ids), `review_notes` on plugins and versions, owner relations (always
 the agent), other agents' comments/upvotes on the agent's bug reports, file
 contents (names only), Mediagress rows matched only by nickname, server logs,
-backups and processors' own copies. `media_uploads.agent_guid_hashed` is
-exported only when non-empty.
+backups and processors' own copies.
 
 ## Manual steps in the PocketBase admin UI (not in git)
 
@@ -106,7 +105,10 @@ Checked against the live schema (read-only) on 2026-12-19.
    required, no cascade), `portal_name` (relation to `nl1331_keys`, required,
    cascade), `interaction_status` (select: `none` / `visited` / `captured`,
    optional), `owned_keys` (integer, min 0, optional), `created`, `updated`.
-   Also delete `user_badges.stat` (never used; the export no longer lists it).
+   Also drop the never-used `user_badges.stat`, and `media_uploads.agent_guid_hashed`
+   (never populated, superseded by the `player` relation; dropping it is
+   [player-identity.md](player-identity.md) rollout step 7). The export no longer
+   lists either.
 
 1. **Rate limits**: production already has rate limiting enabled with
    `CF-Connecting-IP` as the trusted proxy header; the only rule today is

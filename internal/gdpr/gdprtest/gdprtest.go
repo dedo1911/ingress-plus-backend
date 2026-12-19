@@ -82,7 +82,6 @@ func NewApp(t testing.TB, withOptional bool) *tests.TestApp {
 		&core.TextField{Name: "media_url_id"},
 		&core.TextField{Name: "uploader_ign"},
 		&core.TextField{Name: "uploader_faction"},
-		&core.TextField{Name: "agent_guid_hashed"},
 		rel("player", players.Id, false, false),
 	)
 	uploads.AddIndex("idx_media_uploads_url_ign", true, "media_url_id, uploader_ign", "")

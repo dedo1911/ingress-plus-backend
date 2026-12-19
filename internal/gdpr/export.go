@@ -125,12 +125,6 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, u := range uploads {
-			// Mostly unused: only worth showing when it holds something.
-			if u["agent_guid_hashed"] == "" {
-				delete(u, "agent_guid_hashed")
-			}
-		}
 		mediagress["uploads"] = uploads
 	}
 
