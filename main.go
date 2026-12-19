@@ -48,6 +48,7 @@ func main() {
 		se.Router.POST("/api/admin/campaigns/{id}/dispatch", routes.DispatchCampaignNow).Bind(apis.RequireSuperuserAuth())
 
 		routes.RegisterIITC(se, watermarker)
+		routes.RegisterGDPR(se)
 		return se.Next()
 	})
 
