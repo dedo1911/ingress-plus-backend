@@ -86,6 +86,7 @@ func NewApp(t testing.TB, withBugTracker bool) *tests.TestApp {
 			rel("reporter", users.Id, true, false),
 			&core.TextField{Name: "title"},
 			&core.TextField{Name: "description"},
+			&core.FileField{Name: "attachments", MaxSelect: 5, MaxSize: 1 << 20},
 		)
 		save(t, app, reports)
 		save(t, app, base("bug_comments",
@@ -161,9 +162,12 @@ func Plugin(t testing.TB, app core.App, author *core.Record, slug string, access
 	if err != nil {
 		t.Fatal(err)
 	}
-	Create(t, app, "iitc_plugin_versions", map[string]any{
+	v := Create(t, app, "iitc_plugin_versions", map[string]any{
 		"plugin": p.Id, "version": "1.0.0", "status": "approved", "file": file, "review_notes": "ADMIN-ONLY-NOTE",
 	})
+	// plugin -> current_version -> plugin is a cycle the delete must survive.
+	p.Set("current_version", v.Id)
+	save(t, app, p)
 	return p
 }
 

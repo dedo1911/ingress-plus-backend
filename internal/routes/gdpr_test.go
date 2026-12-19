@@ -2,10 +2,12 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dedo1911/ingress-plus-backend/internal/gdpr/gdprtest"
 	"github.com/pocketbase/pocketbase/apis"
@@ -168,5 +170,45 @@ func TestGDPRDeleteSucceedsAndInvalidatesTheToken(t *testing.T) {
 	}
 	if rec := h.do(http.MethodGet, "/api/gdpr/export", "", token); rec.Code != http.StatusUnauthorized {
 		t.Errorf("token after delete = %d, want 401", rec.Code)
+	}
+}
+
+// Admins serve emailed requests by impersonating the agent, which yields a
+// static token rather than a login token. It must work, and die with the user.
+func TestGDPRAcceptsImpersonationToken(t *testing.T) {
+	h := newGDPRHarness(t)
+	u, _ := h.userWithToken("alice")
+	token, err := u.NewStaticAuthToken(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := h.do(http.MethodGet, "/api/gdpr/export", "", token); rec.Code != http.StatusOK {
+		t.Fatalf("export = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := h.do(http.MethodPost, "/api/gdpr/delete", `{"confirm":"alice"}`, token); rec.Code != http.StatusOK {
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := h.do(http.MethodGet, "/api/gdpr/export", "", token); rec.Code != http.StatusUnauthorized {
+		t.Errorf("reused token = %d, want 401", rec.Code)
+	}
+}
+
+func TestGDPRDeleteFailureIs500WithoutDetails(t *testing.T) {
+	h := newGDPRHarness(t)
+	u, token := h.userWithToken("alice")
+	h.app.OnRecordDelete("users").BindFunc(func(e *core.RecordEvent) error {
+		return errors.New("secret driver text")
+	})
+
+	rec := h.do(http.MethodPost, "/api/gdpr/delete", `{"confirm":"alice"}`, token)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"error":"delete_failed"`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "details") || strings.Contains(rec.Body.String(), "secret") {
+		t.Errorf("5xx body leaks the error: %s", rec.Body)
+	}
+	if _, err := h.app.FindRecordById("users", u.Id); err != nil {
+		t.Errorf("user was lost: %v", err)
 	}
 }

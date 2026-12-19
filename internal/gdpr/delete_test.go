@@ -10,6 +10,7 @@ import (
 	"github.com/dedo1911/ingress-plus-backend/internal/gdpr/gdprtest"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
+	"github.com/pocketbase/pocketbase/tools/filesystem"
 )
 
 // world is alice (the account being deleted) plus bob (who must be untouched),
@@ -20,6 +21,8 @@ type world struct {
 	alicePlayer *core.Record
 	bobPlayer   *core.Record
 }
+
+const oldTimestamp = "2020-01-01 00:00:00.000Z"
 
 const aliceOriginalData = `{"storyItem":{"mediaId":"1"},"inInventory":{"acquisitionTimestampMs":"1782748800000"}}`
 
@@ -55,10 +58,18 @@ func newWorld(t *testing.T) *world {
 	w.exec(t, "UPDATE medias SET original_data = {:d} WHERE id = {:id}", m1.Id, aliceOriginalData)
 	w.exec(t, "UPDATE medias SET original_data = NULL WHERE id = {:id}", m2.Id, nil)
 	w.exec(t, "UPDATE medias SET original_data = '' WHERE id = {:id}", m3.Id, nil)
+	// A second players record for alice, to exercise the multi-element IN.
+	alicePlayer2 := create("players", map[string]any{"player_hash": "h-alice-2", "user": w.alice.Id, "last_ign": "alice"})
+	create("medias", map[string]any{"media_id": "6", "uploader_ign": "alice", "uploader_faction": "RESISTANCE", "player": alicePlayer2.Id})
+	create("media_uploads", map[string]any{"media_url_id": 3, "uploader_ign": "alice", "uploader_faction": "RESISTANCE", "player": alicePlayer2.Id})
 	// Bob's media, a nickname-only media (same IGN as alice, no player) and
 	// an unrelated one.
 	create("medias", map[string]any{"media_id": "4", "uploader_ign": "bob", "uploader_faction": "ENLIGHTENED", "player": w.bobPlayer.Id})
 	create("medias", map[string]any{"media_id": "5", "uploader_ign": "alice", "uploader_faction": "RESISTANCE"})
+	// Moderators find rows to curate by "updated": it must survive the scrub.
+	if _, err := app.DB().NewQuery("UPDATE medias SET updated = {:t}").Bind(map[string]any{"t": oldTimestamp}).Execute(); err != nil {
+		t.Fatal(err)
+	}
 
 	// media_uploads: two of alice's, one of bob's, one nickname-only "alice".
 	for _, u := range []struct {
@@ -73,7 +84,11 @@ func newWorld(t *testing.T) *world {
 
 	// Bug tracker: alice reports, bob comments and upvotes it; bob reports,
 	// alice comments and upvotes that.
-	ra := create("bug_reports", map[string]any{"reporter": w.alice.Id, "title": "alice bug"})
+	shot, err := filesystem.NewFileFromBytes([]byte("png"), "screenshot.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ra := create("bug_reports", map[string]any{"reporter": w.alice.Id, "title": "alice bug", "attachments": []*filesystem.File{shot}})
 	rb := create("bug_reports", map[string]any{"reporter": w.bob.Id, "title": "bob bug"})
 	create("bug_comments", map[string]any{"bug": ra.Id, "user": w.bob.Id, "comment": "bob on alice's"})
 	create("bug_upvotes", map[string]any{"bug": ra.Id, "user": w.bob.Id})
@@ -144,7 +159,7 @@ func TestDeleteRemovesEverythingOfTheUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := gdpr.DeleteResult{PluginsDeleted: 1, PlayersDeleted: 1, MediasAnonymised: 3, UploadsDeleted: 2}
+	want := gdpr.DeleteResult{PluginsDeleted: 1, PlayersDeleted: 2, MediasAnonymised: 4, UploadsDeleted: 3}
 	if res != want {
 		t.Errorf("result = %+v, want %+v", res, want)
 	}
@@ -157,6 +172,7 @@ func TestDeleteRemovesEverythingOfTheUser(t *testing.T) {
 		{"iitc_tokens", "user = '" + w.alice.Id + "'"},
 		{"iitc_plugins", "author = '" + w.alice.Id + "'"},
 		{"players", "user = '" + w.alice.Id + "'"},
+		{"media_uploads", "player != ''  AND player NOT IN ('" + w.bobPlayer.Id + "')"},
 		{"bug_reports", "reporter = '" + w.alice.Id + "'"},
 		{"bug_comments", "user = '" + w.alice.Id + "'"},
 		{"bug_upvotes", "user = '" + w.alice.Id + "'"},
@@ -188,12 +204,15 @@ func TestDeleteAnonymisesDiscoveredMedias(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// All five medias survive: the cascade-delete players relation must not
-	// have taken the three anonymised ones with their player.
-	if n := gdprtest.Count(t, w.app, "medias", "1=1"); n != 5 {
-		t.Fatalf("medias = %d, want 5", n)
+	// All six medias survive: the cascade-delete players relation must not
+	// have taken the four anonymised ones with their player.
+	if n := gdprtest.Count(t, w.app, "medias", "1=1"); n != 6 {
+		t.Fatalf("medias = %d, want 6", n)
 	}
-	for _, id := range []string{"1", "2", "3"} {
+	if n := gdprtest.Count(t, w.app, "medias", "updated != '"+oldTimestamp+"'"); n != 0 {
+		t.Errorf("%d medias had updated restamped", n)
+	}
+	for _, id := range []string{"1", "2", "3", "6"} {
 		m, err := w.app.FindFirstRecordByData("medias", "media_id", id)
 		if err != nil {
 			t.Fatalf("media %s: %v", id, err)

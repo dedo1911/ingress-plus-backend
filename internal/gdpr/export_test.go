@@ -67,17 +67,23 @@ func TestExportContainsTheUsersData(t *testing.T) {
 		strings.Contains(versions[0].(map[string]any)["file"].(string), "/") {
 		t.Errorf("versions = %v", versions)
 	}
-	if n := len(section(t, out, "mediagress", "players")); n != 1 {
+	if n := len(section(t, out, "mediagress", "players")); n != 2 {
 		t.Errorf("players = %d", n)
 	}
-	if n := len(section(t, out, "mediagress", "discoveredMedias")); n != 3 {
-		t.Errorf("discoveredMedias = %d, want 3 (nickname-only rows are not provably hers)", n)
+	if n := len(section(t, out, "mediagress", "discoveredMedias")); n != 4 {
+		t.Errorf("discoveredMedias = %d, want 4 (nickname-only rows are not provably hers)", n)
 	}
-	if n := len(section(t, out, "mediagress", "uploads")); n != 2 {
-		t.Errorf("uploads = %d, want 2", n)
+	if n := len(section(t, out, "mediagress", "uploads")); n != 3 {
+		t.Errorf("uploads = %d, want 3", n)
 	}
-	if n := len(section(t, out, "bugs", "reports")); n != 1 {
-		t.Errorf("reports = %d", n)
+	reports := section(t, out, "bugs", "reports")
+	if len(reports) != 1 {
+		t.Fatalf("reports = %d", len(reports))
+	}
+	// Files are listed by name only, never embedded or given a path.
+	att, _ := reports[0].(map[string]any)["attachments"].([]any)
+	if len(att) != 1 || !strings.HasPrefix(att[0].(string), "screenshot") || strings.ContainsAny(att[0].(string), `/\`) {
+		t.Errorf("attachments = %v", att)
 	}
 	if n := len(section(t, out, "bugs", "comments")); n != 1 {
 		t.Errorf("comments = %d", n)
@@ -131,5 +137,22 @@ func TestExportWithoutLinkedPlayerOrBugTracker(t *testing.T) {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("export lacks %s: %s", want, raw)
 		}
+	}
+}
+
+// FindAllRecords, not a paged list: a long history is exported whole.
+func TestExportIsNotTruncated(t *testing.T) {
+	app := gdprtest.NewApp(t, true)
+	u := gdprtest.User(t, app, "collector")
+	b := gdprtest.Create(t, app, "badges", map[string]any{"title": "B"})
+	for range 60 {
+		gdprtest.Create(t, app, "user_badges", map[string]any{"user": u.Id, "badge": b.Id})
+	}
+	data, err := gdpr.Export(app, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(data["badges"].([]map[string]any)); n != 60 {
+		t.Errorf("badges = %d, want 60", n)
 	}
 }
