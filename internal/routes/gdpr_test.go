@@ -1,0 +1,172 @@
+package routes
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/dedo1911/ingress-plus-backend/internal/gdpr/gdprtest"
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tests"
+)
+
+type gdprHarness struct {
+	t   *testing.T
+	app *tests.TestApp
+	mux http.Handler
+}
+
+func newGDPRHarness(t *testing.T) *gdprHarness {
+	t.Helper()
+	app := gdprtest.NewApp(t, true)
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	RegisterGDPR(&core.ServeEvent{App: app, Router: router})
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &gdprHarness{t: t, app: app, mux: mux}
+}
+
+func (h *gdprHarness) userWithToken(username string) (*core.Record, string) {
+	h.t.Helper()
+	u := gdprtest.User(h.t, h.app, username)
+	token, err := u.NewAuthToken()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return u, token
+}
+
+func (h *gdprHarness) superuserToken() string {
+	h.t.Helper()
+	col, _ := h.app.FindCollectionByNameOrId(core.CollectionNameSuperusers)
+	r := core.NewRecord(col)
+	r.SetEmail("root@gdpr.test")
+	r.SetPassword("1234567890")
+	if err := h.app.Save(r); err != nil {
+		h.t.Fatal(err)
+	}
+	token, _ := r.NewAuthToken()
+	return token
+}
+
+func (h *gdprHarness) do(method, url, body, token string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	req := httptest.NewRequest(method, url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", token)
+	}
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestGDPRRequiresAUserAccount(t *testing.T) {
+	h := newGDPRHarness(t)
+	root := h.superuserToken()
+
+	for _, r := range []struct{ method, url string }{
+		{http.MethodGet, "/api/gdpr/export"},
+		{http.MethodPost, "/api/gdpr/delete"},
+	} {
+		if rec := h.do(r.method, r.url, `{"confirm":"x"}`, ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s anonymous = %d, want 401", r.url, rec.Code)
+		}
+		if rec := h.do(r.method, r.url, `{"confirm":"x"}`, root); rec.Code != http.StatusForbidden {
+			t.Errorf("%s superuser = %d, want 403", r.url, rec.Code)
+		}
+	}
+}
+
+func TestGDPRExportHeadersAndBody(t *testing.T) {
+	h := newGDPRHarness(t)
+	_, token := h.userWithToken("alice")
+
+	rec := h.do(http.MethodGet, "/api/gdpr/export", "", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	for k, want := range map[string]string{
+		"Cache-Control":          "private, no-store",
+		"Vary":                   "Authorization",
+		"X-Content-Type-Options": "nosniff",
+	} {
+		if got := rec.Header().Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	cd := rec.Header().Get("Content-Disposition")
+	if !strings.HasPrefix(cd, `attachment; filename="ingress-plus-export-`) || !strings.HasSuffix(cd, `.json"`) {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	if !strings.Contains(rec.Body.String(), `"alice@test.invalid"`) || !strings.Contains(rec.Body.String(), `"format":1`) {
+		t.Errorf("body = %s", rec.Body)
+	}
+}
+
+func TestGDPRDeleteRefusals(t *testing.T) {
+	h := newGDPRHarness(t)
+	u, token := h.userWithToken("alice")
+	gdprtest.Plugin(t, h.app, u, "alice-plugin")
+
+	for _, tc := range []struct{ name, body, code string }{
+		{"empty body", ``, "confirm_mismatch"},
+		{"empty confirm", `{"confirm":""}`, "confirm_mismatch"},
+		{"wrong confirm", `{"confirm":"bob","deletePlugins":true}`, "confirm_mismatch"},
+		{"plugins not acknowledged", `{"confirm":"alice"}`, "plugins_not_acknowledged"},
+		{"plugins false", `{"confirm":"alice","deletePlugins":false}`, "plugins_not_acknowledged"},
+		{"plugins truthy string", `{"confirm":"alice","deletePlugins":"true"}`, "plugins_not_acknowledged"},
+		{"malformed json", `{"confirm":`, "invalid_body"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := h.do(http.MethodPost, "/api/gdpr/delete", tc.body, token)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"error":"`+tc.code+`"`) {
+				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body, tc.code)
+			}
+			if _, err := h.app.FindRecordById("users", u.Id); err != nil {
+				t.Fatalf("user was deleted: %v", err)
+			}
+		})
+	}
+}
+
+func TestGDPRDeleteSucceedsAndInvalidatesTheToken(t *testing.T) {
+	h := newGDPRHarness(t)
+	u, token := h.userWithToken("alice")
+	gdprtest.Plugin(t, h.app, u, "alice-plugin")
+
+	rec := h.do(http.MethodPost, "/api/gdpr/delete", `{"confirm":"alice","deletePlugins":true}`, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Deleted        bool `json:"deleted"`
+		PluginsDeleted int  `json:"pluginsDeleted"`
+		Mediagress     struct {
+			PlayersDeleted, MediasAnonymised, UploadsDeleted int
+		} `json:"mediagress"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || !body.Deleted || body.PluginsDeleted != 1 {
+		t.Errorf("body = %s (%v)", rec.Body, err)
+	}
+	if !strings.Contains(rec.Body.String(), `"mediagress":{"playersDeleted":0,"mediasAnonymised":0,"uploadsDeleted":0}`) {
+		t.Errorf("mediagress counters missing or misnamed: %s", rec.Body)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	if rec := h.do(http.MethodGet, "/api/gdpr/export", "", token); rec.Code != http.StatusUnauthorized {
+		t.Errorf("token after delete = %d, want 401", rec.Code)
+	}
+}
