@@ -4,7 +4,7 @@ Issue #118. Two routes, registered by `routes.RegisterGDPR`, both acting on the
 signed-in agent's own account (no user id in the request; an admin
 impersonation token works, which is how an emailed request is served):
 
-- `GET /api/gdpr/export` — one JSON download of everything held about the agent.
+- `GET /api/gdpr/export` — a ZIP download of everything held about the agent (see Export).
 - `POST /api/gdpr/delete` — `{"confirm": "<username>", "deletePlugins": true}`.
   `confirm` is the username, or the email for an account without one.
   `deletePlugins` must be literally `true` if the agent authors any IITC plugin.
@@ -55,14 +55,46 @@ reports" step is skipped when `bug_reports` itself is missing.
 
 ## Export
 
-Explicit field allowlist per collection; nothing is serialised from a record
-wholesale. `nl1331.keysOwned` lists the legacy portal keys with the portal name
-resolved. `media_uploads.agent_guid_hashed` is exported only when non-empty.
-Never exported: password / `tokenKey`, `iitc_tokens.token_hash`,
-`iitc_plugins.access`, `review_notes` on plugins and versions, other agents'
-comments on the agent's reports. Files are listed by name, not embedded.
-Headers: `Content-Disposition: attachment; filename="ingress-plus-export-<date>.json"`,
-`Cache-Control: private, no-store`, `Vary: Authorization`, `X-Content-Type-Options: nosniff`.
+`ingress-plus-export-<date>.zip` with exactly three entries:
+
+- `data.json` — the machine-readable export (Art. 20), `format: 1`. Complete,
+  including the agent's saved API keys.
+- `report.html` — the same data for a person (Art. 15): header and per-section
+  counts, an "About this export" block (purposes, recipients, retention, rights,
+  sources), one table per section with every field explained, and a "what is not
+  included, and why" list. Self-contained: inline CSS only, no script, a
+  `default-src 'none'` CSP, everything escaped by `html/template`. API keys are
+  masked there (last four characters).
+- `data-dictionary.json` — every field's label, kind, sensitivity and
+  explanation, plus the omission register.
+
+The archive is built in memory first, so a failure is a clean JSON
+`500 export_failed`, never a truncated download. Headers:
+`Content-Type: application/zip`,
+`Content-Disposition: attachment; filename="ingress-plus-export-<date>.zip"`,
+`Cache-Control: private, no-store`, `Vary: Authorization`,
+`X-Content-Type-Options: nosniff`.
+
+### One schema drives everything
+
+[internal/gdpr/schema.go](../internal/gdpr/schema.go) is the only place that
+says what is exported. Each `Section` lists its `Field`s (name, label,
+explanation, kind, sensitive) and its `Omitted` fields (with the reason). `pick`
+copies exactly those fields, so a field cannot reach `data.json` without a
+label and an explanation, and a column a collection gains later is not
+exported until someone writes it down here. `BuildArchive`
+([bundle.go](../internal/gdpr/bundle.go), template in `report.html.tmpl`)
+renders all three files from it. To add a field: add it to the section (and
+to the collection's live schema); the tests fail if the dictionary and
+`data.json` disagree.
+
+Deliberately not exported (each has an entry in the dictionary and the report):
+password / `tokenKey`, `iitc_tokens.token_hash`, `iitc_plugins.access` (other
+agents' ids), `review_notes` on plugins and versions, owner relations (always
+the agent), other agents' comments/upvotes on the agent's bug reports, file
+contents (names only), Mediagress rows matched only by nickname, server logs,
+backups and processors' own copies. `media_uploads.agent_guid_hashed` is
+exported only when non-empty.
 
 ## Manual steps in the PocketBase admin UI (not in git)
 
