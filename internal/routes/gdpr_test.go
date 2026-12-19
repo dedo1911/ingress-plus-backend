@@ -166,12 +166,16 @@ func TestGDPRDeleteSucceedsAndInvalidatesTheToken(t *testing.T) {
 		Deleted        bool `json:"deleted"`
 		PluginsDeleted int  `json:"pluginsDeleted"`
 		NL1331         int  `json:"nl1331VisitsDeleted"`
+		NL1331Letters  int  `json:"nl1331LettersDeleted"`
 		Mediagress     struct {
 			PlayersDeleted, MediasAnonymised, UploadsDeleted int
 		} `json:"mediagress"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || !body.Deleted || body.PluginsDeleted != 1 {
 		t.Errorf("body = %s (%v)", rec.Body, err)
+	}
+	if body.NL1331 != 0 || body.NL1331Letters != 0 {
+		t.Errorf("nl1331 counters = %d / %d, want 0", body.NL1331, body.NL1331Letters)
 	}
 	if !strings.Contains(rec.Body.String(), `"mediagress":{"playersDeleted":0,"mediasAnonymised":0,"uploadsDeleted":0}`) {
 		t.Errorf("mediagress counters missing or misnamed: %s", rec.Body)

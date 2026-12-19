@@ -59,8 +59,11 @@ func newWorld(t *testing.T) *world {
 	w.exec(t, "UPDATE medias SET original_data = NULL WHERE id = {:id}", m2.Id, nil)
 	w.exec(t, "UPDATE medias SET original_data = '' WHERE id = {:id}", m3.Id, nil)
 	// NL-1331 visits: required, non-cascading user relation.
-	kA := create("nl1331_keys", map[string]any{"portal_name": "Alice Portal"})
-	kB := create("nl1331_keys", map[string]any{"portal_name": "Bob Portal"})
+	kA := create("nl1331_portals", map[string]any{"portal_name": "Alice Portal", "portal_guid": "guid-a"})
+	kB := create("nl1331_portals", map[string]any{"portal_name": "Bob Portal", "portal_guid": "guid-b"})
+	create("user_nl_letters", map[string]any{"user": w.alice.Id, "letter": "NL-1331S", "interaction_status": "visited", "owned_keys": 2})
+	create("user_nl_letters", map[string]any{"user": w.alice.Id, "letter": "NL-1331T"})
+	create("user_nl_letters", map[string]any{"user": w.bob.Id, "letter": "NL-1331S"})
 	create("user_nl_visits", map[string]any{"user": w.alice.Id, "portal_name": kA.Id, "interaction_status": "captured", "owned_keys": 3})
 	create("user_nl_visits", map[string]any{"user": w.bob.Id, "portal_name": kB.Id})
 
@@ -137,7 +140,7 @@ func (w *world) counts(t *testing.T) map[string]int {
 	t.Helper()
 	out := map[string]int{}
 	for _, c := range []string{"users", "user_badges", "iitc_tokens", "iitc_plugins", "iitc_plugin_versions", "players",
-		"medias", "media_uploads", "bug_reports", "bug_comments", "bug_upvotes", "user_nl_visits", "nl1331_keys", "_externalAuths", "_authOrigins"} {
+		"medias", "media_uploads", "bug_reports", "bug_comments", "bug_upvotes", "user_nl_visits", "user_nl_letters", "nl1331_portals", "_externalAuths", "_authOrigins"} {
 		out[c] = gdprtest.Count(t, w.app, c, "1=1")
 	}
 	return out
@@ -165,7 +168,7 @@ func TestDeleteRemovesEverythingOfTheUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := gdpr.DeleteResult{PluginsDeleted: 1, Nl1331VisitsDeleted: 1, PlayersDeleted: 2, MediasAnonymised: 4, UploadsDeleted: 3}
+	want := gdpr.DeleteResult{PluginsDeleted: 1, Nl1331VisitsDeleted: 1, Nl1331LettersDeleted: 2, PlayersDeleted: 2, MediasAnonymised: 4, UploadsDeleted: 3}
 	if res != want {
 		t.Errorf("result = %+v, want %+v", res, want)
 	}
@@ -179,6 +182,7 @@ func TestDeleteRemovesEverythingOfTheUser(t *testing.T) {
 		{"iitc_plugins", "author = '" + w.alice.Id + "'"},
 		{"players", "user = '" + w.alice.Id + "'"},
 		{"user_nl_visits", "user = '" + w.alice.Id + "'"},
+		{"user_nl_letters", "user = '" + w.alice.Id + "'"},
 		{"media_uploads", "player != ''  AND player NOT IN ('" + w.bobPlayer.Id + "')"},
 		{"bug_reports", "reporter = '" + w.alice.Id + "'"},
 		{"bug_comments", "user = '" + w.alice.Id + "'"},
@@ -284,7 +288,7 @@ func TestDeleteLeavesOthersAndNicknameOnlyRowsAlone(t *testing.T) {
 	for c, where := range map[string]string{
 		"user_badges": "user = '" + w.bob.Id + "'", "iitc_tokens": "user = '" + w.bob.Id + "'",
 		"iitc_plugins": "author = '" + w.bob.Id + "'", "players": "user = '" + w.bob.Id + "'",
-		"media_uploads": "player = '" + w.bobPlayer.Id + "'", "user_nl_visits": "user = '" + w.bob.Id + "'", "bug_reports": "reporter = '" + w.bob.Id + "'",
+		"media_uploads": "player = '" + w.bobPlayer.Id + "'", "user_nl_visits": "user = '" + w.bob.Id + "'", "user_nl_letters": "user = '" + w.bob.Id + "'", "bug_reports": "reporter = '" + w.bob.Id + "'",
 	} {
 		if n := gdprtest.Count(t, w.app, c, where); n != 1 {
 			t.Errorf("bob's %s = %d, want 1", c, n)
@@ -431,5 +435,25 @@ func TestDeleteSucceedsWhenOnlyPostCommitCleanupFails(t *testing.T) {
 	}
 	if _, err := w.app.FindRecordById("users", w.alice.Id); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("alice still exists: %v", err)
+	}
+}
+
+// user_nl_letters may be absent (optionalCollections); the other NL-1331 and
+// account deletes must still go through.
+func TestDeleteWithoutLettersCollection(t *testing.T) {
+	w := newWorld(t)
+	col, err := w.app.FindCollectionByNameOrId("user_nl_letters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.app.Delete(col); err != nil {
+		t.Fatal(err)
+	}
+	res, err := gdpr.Delete(w.app, w.alice.Id, "alice", true)
+	if err != nil {
+		t.Fatalf("a missing user_nl_letters must be skipped: %v", err)
+	}
+	if res.Nl1331LettersDeleted != 0 || res.Nl1331VisitsDeleted != 1 {
+		t.Errorf("result = %+v", res)
 	}
 }

@@ -91,6 +91,10 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	letters, err := section("user_nl_letters", owned("user", uid), secLetters)
+	if err != nil {
+		return nil, err
+	}
 
 	if iitc["tokens"], err = section("iitc_tokens", owned("user", uid), secTokens); err != nil {
 		return nil, err
@@ -147,7 +151,7 @@ func Export(app core.App, user *core.Record) (map[string]any, error) {
 		"iitc":       iitc,
 		"mediagress": mediagress,
 		"bugs":       bugs,
-		"nl1331":     map[string]any{"visits": visits},
+		"nl1331":     map[string]any{"visits": visits, "letters": letters},
 		"notes":      exportNotes,
 	}, nil
 }
@@ -184,7 +188,7 @@ func exportBadges(app core.App, uid string) ([]map[string]any, error) {
 }
 
 // exportNL1331Visits lists the NL-1331 Portals the user recorded, with the
-// Portal name resolved from nl1331_keys.
+// Portal name resolved from nl1331_portals.
 func exportNL1331Visits(app core.App, uid string) ([]map[string]any, error) {
 	rows, err := findRecords(app, "user_nl_visits", owned("user", uid))
 	if err != nil {
@@ -199,18 +203,19 @@ func exportNL1331Visits(app core.App, uid string) ([]map[string]any, error) {
 	for _, r := range rows {
 		ids = append(ids, r.GetString("portal_name"))
 	}
-	portals, err := findRecords(app, "nl1331_keys", dbx.In("id", ids...))
+	portals, err := findRecords(app, "nl1331_portals", dbx.In("id", ids...))
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[string]string, len(portals))
+	type portalInfo struct{ name, guid string }
+	info := make(map[string]portalInfo, len(portals))
 	for _, p := range portals {
-		names[p.Id] = p.GetString("portal_name")
+		info[p.Id] = portalInfo{p.GetString("portal_name"), p.GetString("portal_guid")}
 	}
 	for _, r := range rows {
 		portal := r.GetString("portal_name")
 		out = append(out, map[string]any{
-			"id": r.Id, "portal": portal, "portalName": names[portal],
+			"id": r.Id, "portal": portal, "portalName": info[portal].name, "portalGuid": info[portal].guid,
 			"interaction_status": r.Get("interaction_status"), "owned_keys": r.Get("owned_keys"),
 			"created": r.Get("created"), "updated": r.Get("updated"),
 		})

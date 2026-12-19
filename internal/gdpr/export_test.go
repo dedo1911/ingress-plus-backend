@@ -103,8 +103,25 @@ func TestExportContainsTheUsersData(t *testing.T) {
 		t.Fatalf("nl1331 visits = %v", visits)
 	}
 	v := visits[0].(map[string]any)
-	if v["portalName"] != "Alice Portal" || v["portal"] == "" || v["interaction_status"] != "captured" || v["owned_keys"] != float64(3) {
+	if v["portalName"] != "Alice Portal" || v["portalGuid"] != "guid-a" || v["portal"] == "" || v["interaction_status"] != "captured" || v["owned_keys"] != float64(3) {
 		t.Errorf("nl1331 visit = %v", v)
+	}
+	letters := section(t, out, "nl1331", "letters")
+	if len(letters) != 2 {
+		t.Fatalf("nl1331 letters = %v", letters)
+	}
+	var seen bool
+	for _, l := range letters {
+		m := l.(map[string]any)
+		if m["letter"] == "NL-1331S" {
+			seen = true
+			if m["interaction_status"] != "visited" || m["owned_keys"] != float64(2) || m["id"] == "" {
+				t.Errorf("nl1331 letter = %v", m)
+			}
+		}
+	}
+	if !seen {
+		t.Errorf("NL-1331S letter missing: %v", letters)
 	}
 	if len(section(t, out, "notes")) == 0 {
 		t.Error("no notes")

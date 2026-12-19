@@ -19,11 +19,12 @@ const usersCollection = "users"
 // part of the product, so a missing one is a deployment error that must fail
 // the request, not be skipped as "nothing to delete".
 var optionalCollections = map[string]bool{
-	"bug_reports":    true,
-	"bug_comments":   true,
-	"bug_upvotes":    true,
-	"user_nl_visits": true,
-	"nl1331_keys":    true,
+	"bug_reports":     true,
+	"bug_comments":    true,
+	"bug_upvotes":     true,
+	"user_nl_visits":  true,
+	"user_nl_letters": true,
+	"nl1331_portals":  true,
 }
 
 // findRecords returns every record of a collection matching expr (all of them

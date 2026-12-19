@@ -328,6 +328,20 @@ var (
 		Omitted: []Omission{ownerOmission("user", "Voter")},
 	}
 
+	secLetters = &Section{
+		Key: "nl1331.letters", Label: "NL-1331 letters you recorded",
+		Explanation: "A feature which allows Agents to record their progress on each NL-1331 letter as well as how many Portal Keys they hold for it.",
+		Fields: []Field{
+			id("you record the letter"),
+			txt("letter", "Letter", "The NL-1331 letter (the Portal's name, e.g. NL-1331S) this progress is for."),
+			txt("interaction_status", "Interaction status", "Whether you visited or captured this NL-1331 letter, or did not interact with it."),
+			num("owned_keys", "Portal Keys owned", "How many Portal Keys you hold for this letter."),
+			created("Recorded on"),
+			updated(),
+		},
+		Omitted: []Omission{ownerOmission("user", "Owner")},
+	}
+
 	secKeys = &Section{
 		Key: "nl1331.visits", Label: "NL-1331 visits you recorded",
 		Explanation: "A feature which allows Agents to record which NL-1331 Portal they have visited as well as how many Portal Keys they hold for each Portal.",
@@ -335,6 +349,7 @@ var (
 			id("you record the visit"),
 			rel("portal", "Portal ID", "Internal identifier of the Portal."),
 			txt("portalName", "Portal name", "The Portal's name, looked up for readability. It is not part of your own record."),
+			txt("portalGuid", "Portal GUID", "The Portal's Ingress GUID, looked up for readability. It is not part of your own record."),
 			txt("interaction_status", "Interaction status", "Whether you visited or captured this NL-1331 Portal, or did not interact with it."),
 			num("owned_keys", "Portal Keys owned", "How many Portal Keys you hold for this Portal."),
 			created("Recorded on"),
@@ -350,5 +365,5 @@ var Sections = []*Section{
 	secTokens, secPlugins, secVersions,
 	secPlayers, secMedias, secUploads,
 	secReports, secComments, secUpvotes,
-	secKeys,
+	secKeys, secLetters,
 }

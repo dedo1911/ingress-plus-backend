@@ -83,9 +83,10 @@ func GDPRDelete(e *core.RequestEvent) error {
 	e.App.Logger().Info("gdpr delete", "user", e.Auth.Id)
 	e.Response.Header().Set("Cache-Control", "no-store")
 	return e.JSON(http.StatusOK, map[string]any{
-		"deleted":             true,
-		"pluginsDeleted":      res.PluginsDeleted,
-		"nl1331VisitsDeleted": res.Nl1331VisitsDeleted,
+		"deleted":              true,
+		"pluginsDeleted":       res.PluginsDeleted,
+		"nl1331VisitsDeleted":  res.Nl1331VisitsDeleted,
+		"nl1331LettersDeleted": res.Nl1331LettersDeleted,
 		"mediagress": map[string]any{
 			"playersDeleted":   res.PlayersDeleted,
 			"mediasAnonymised": res.MediasAnonymised,
